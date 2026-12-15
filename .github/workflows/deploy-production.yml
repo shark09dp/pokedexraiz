@@ -1,0 +1,30 @@
+name: Deploy produção
+
+# Manual e protegido pelo ambiente "production" (configure revisores obrigatórios no GitHub).
+# Requer, no ambiente production: secrets PROD_SSH_KEY e variáveis PROD_SSH_HOST, PROD_SSH_USER, PROD_PATH.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da imagem (ex.: main ou 1.2.0)"
+        required: true
+        default: main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    if: ${{ vars.PROD_SSH_HOST != '' }}
+    steps:
+      - name: Configurar SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.PROD_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ vars.PROD_SSH_HOST }}" >> ~/.ssh/known_hosts
+      - name: Atualizar servidor
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          ssh "${{ vars.PROD_SSH_USER }}@${{ vars.PROD_SSH_HOST }}" \
+            "cd '${{ vars.PROD_PATH }}' && git pull --ff-only && IMAGE_TAG='$TAG' docker compose -f compose.yaml -f compose.prod.yaml pull && IMAGE_TAG='$TAG' docker compose -f compose.yaml -f compose.prod.yaml up -d --no-build"

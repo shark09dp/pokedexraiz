@@ -1,0 +1,96 @@
+# Base comum a todos os ambientes. Use junto com:
+#   - compose.override.yaml (aplicado automaticamente) -> develop / rede local
+#   - compose.prod.yaml (docker compose -f compose.yaml -f compose.prod.yaml ...) -> produção com domínio
+name: pokedex-tcg
+
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pokedex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pokedex}
+      POSTGRES_DB: pokedex
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pokedex -d pokedex"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: ${REGISTRY:-ghcr.io/shark09dp/pokedexraiz}/backend:${IMAGE_TAG:-local}
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
+      SECRET_KEY: ${SECRET_KEY:-}
+      DATABASE_URL: postgresql+asyncpg://pokedex:${POSTGRES_PASSWORD:-pokedex}@db:5432/pokedex
+      IMAGES_DIR: /data/images
+      SEED_DIR: /seed
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./data/images:/data/images
+      # JSONs pessoais de carga inicial (fora do git). Só os *.json do nível raiz da pasta são lidos.
+      - ${SEED_DIR:-./data/seed}:/seed:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  frontend:
+    image: ${REGISTRY:-ghcr.io/shark09dp/pokedexraiz}/frontend:${IMAGE_TAG:-local}
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Porta de entrada única: /api e /media -> backend; o resto -> frontend. Em produção emite HTTPS sozinho.
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - backend
+
+  # Dump diário do banco em ./data/backups (mantém BACKUP_KEEP_DAYS dias).
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: pokedex
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pokedex}
+      PGDATABASE: pokedex
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./data/backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,93 @@
+# Pokédex TCG — gerenciador local da coleção
+
+Sistema web pessoal, 100% local em Docker, para gerenciar listas de cartas Pokémon TCG: coleção, desejos, preços de referência, imagens em alta resolução em cache e impressão de proxies/fichas em A4.
+
+## Como usar
+
+```bash
+cp .env.example .env      # uma vez; ajuste se quiser
+docker compose up -d --build
+```
+
+- App: **http://localhost** (porta de entrada única, pelo proxy Caddy). Também em http://localhost:3010 (só neste PC).
+- API (Swagger): http://localhost:8010/docs (só neste PC)
+
+Na primeira subida o backend, sozinho:
+
+1. sincroniza o catálogo (TCGdex em pt/en/ja + PokemonTCG Data), cerca de 1 a 2 minutos;
+2. importa os `*.json` de `data/seed/` (seus JSONs pessoais; ficam fora do git) como listas;
+3. identifica as cartas e baixa as imagens em alta resolução para `data/images/`.
+
+O andamento aparece no rodapé do menu lateral. Depois disso, listas, fichário, tabela e impressão funcionam offline.
+
+Configuração por `.env` (veja `.env.example`): `BIND_ADDR` (127.0.0.1 = só este PC; 0.0.0.0 = rede local), `HTTP_PORT` (80), `APP_PORT` (3010), `BACKEND_PORT` (8010), `SEED_DIR` (`./data/seed`), `IMAGE_TAG`.
+
+## Ambientes e deploy
+
+| Ambiente | Branch | Como roda | Endereço |
+|---|---|---|---|
+| Local (desenvolvimento) | qualquer | `IMAGE_TAG=local docker compose up -d --build` | http://localhost |
+| **develop** | `develop` | Imagens `:develop` do GitHub Container Registry, atualizadas sozinhas neste PC | http://&lt;IP-deste-PC&gt; (rede local, após o login da F7) |
+| **produção** | `main` | `docker compose -f compose.yaml -f compose.prod.yaml up -d` num servidor, HTTPS automático | `SITE_ADDRESS` do `.env` |
+
+**Esteira (GitHub Actions):**
+
+- `ci.yml`: em todo PR e push em `develop`/`main`: lint (ruff), migrações num banco vazio, testes do backend; tipos e build do frontend.
+- `images.yml`: em push em `develop`/`main` e em tags `vX.Y.Z`: publica `ghcr.io/shark09dp/pokedexraiz/{backend,frontend}` com as tags da branch, do commit e da versão.
+- `deploy-production.yml`: manual, protegido pelo ambiente `production` (aprovação), atualiza o servidor por SSH.
+
+Fluxo: `feature/*` → PR para `develop` (deploy automático na rede local) → PR para `main` (produção, com aprovação).
+
+**Atualização automática do develop neste PC:** `powershell -ExecutionPolicy Bypass -File scripts\register-auto-update.ps1` registra a tarefa `PokedexRaiz-AutoUpdate` (a cada 5 min; log em `data/logs/auto-update.log`). Para pausar enquanto testa uma build local, crie `data/.no-auto-update`. Para remover: `Unregister-ScheduledTask -TaskName 'PokedexRaiz-AutoUpdate'`.
+
+**Backup:** o serviço `backup` grava um dump diário do banco em `data/backups/` (14 dias). As imagens ficam em `data/images/` (copie a pasta junto). Restaurar:
+
+```bash
+docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; createdb pokedex_restaurado && pg_restore -d pokedex_restaurado --no-owner /backups/<arquivo>.dump"
+```
+
+**Produção (preparada, ainda sem servidor):** `.env` com `SITE_ADDRESS=seu.dominio.com`, `PUBLIC_URL=https://seu.dominio.com`, `SECRET_KEY` e `POSTGRES_PASSWORD` fortes; DNS apontando para o servidor; portas 80/443 abertas. No GitHub: ambiente `production` com revisores, segredo `PROD_SSH_KEY` e variáveis `PROD_SSH_HOST`, `PROD_SSH_USER`, `PROD_PATH`.
+
+## Telas
+
+| Tela | Para quê |
+|---|---|
+| **Minhas Listas** | Visão geral, com progresso "Tenho X/Y" e o valor que falta comprar |
+| **Lista** | Fichário (3×3 ou 4×3, páginas espelhadas, ←/→) ou Tabela (ordenação, edição inline, seleção em lote). Arrastar e soltar reordena. Filtros: Tenho / Falta / Para imprimir / A conferir, coleção, variante, faixa da Pokédex e faixa de preço |
+| **Painel da carta** | Tenho/Falta, imprimir, preços mín/médio/máx, preço pago, preços online (Cardmarket €, TCGplayer US$), "tenho hoje", notas, trocar arte, enviar imagem ou URL, copiar ou mover entre listas. Atalhos `T`, `P`, `J`/`K` |
+| **Pendências** | Cartas que o sistema não identificou sozinho, com sugestões numeradas (`1`–`6`, `Enter`), mapeamento de setIds desconhecidos e "Marcar conferida" |
+| **Explorador** | Busca no catálogo local (nome, `#106`, `094/202`, coleção) e "Adicionar à lista" |
+| **Estúdio de Impressão** | A4 com 4/6/8/9/12/16 cartas. O 3×3 sai no **tamanho real 63×88 mm**. Espaçamento, margem, marcas de corte, linha tracejada, rodapé e presets. Ctrl+P ou **PDF** (ReportLab) |
+| **Importar & Dados** | Importar JSON com preview, reimportar a pasta seed, sincronizar catálogo, imagens e preços, backup e restauração |
+
+`Ctrl+K` abre a paleta de comandos (navegação e busca em todas as listas).
+
+## Regras importantes
+
+- **"Tenho"** vem das listas do tipo *Coleção* (a "Coleção Atual"). Em qualquer outra lista, a carta mostra "Tenho" se ela estiver na coleção. Marcar uma carta como adquirida numa wishlist já a adiciona à coleção.
+- **Imagens:** primeiro TCGdex PT (`high.png`), depois TCGdex EN/JA, depois PokemonTCG Data (`_hires.png`) e por fim Limitless TCG (promos MEP/SVP e coleções japonesas); se nada existir, você envia a imagem.
+- **Cartas japonesas:** o catálogo japonês do TCGdex entra com ids `ja-<coleção>-<número>` (ex.: `ja-M6a-114`) e nomes traduzidos para inglês pela tabela de espécies da PokeAPI. Ele só é usado na identificação automática de cartas marcadas como japonesas ("japonesa", "jp" ou um apelido terminado em `-ja`); no seletor de arte e no Explorador aparecem com o selo JP.
+- **Preços online** ficam em EUR/USD, sem conversão. Os seus preços em R$ nunca são sobrescritos.
+- **Segurança da identificação:** se o `dexId` oficial da carta não bater com o `#NNN` do seu nome, a carta volta para Pendências em vez de ficar errada.
+- **Reimportar** um JSON alterado só *acrescenta* as cartas novas; suas edições continuam como estão.
+- Impressão: na janela da impressora, use **tamanho real / 100%**, não "ajustar à página".
+
+## Estrutura
+
+```
+compose.yaml         db (Postgres 16) · backend (FastAPI) · frontend (Next.js) · proxy (Caddy) · backup
+compose.override.yaml / compose.prod.yaml   develop (rede local) / produção (domínio + HTTPS)
+deploy/              Caddyfile · backup.sh
+scripts/             atualização automática do develop (Windows)
+.github/workflows/   CI, imagens (GHCR) e deploy de produção
+backend/app/         parser.py (formato do nome) · catalog.py (sincronização + apelidos de coleção)
+                     resolver.py (carta → catálogo → imagem) · printing.py (layout A4 + PDF)
+                     routers/ (API REST) · alembic/ (migrações)
+backend/tests/       testes do parser, incluindo todos os nomes reais de data/seed (pulado no CI, onde a pasta não existe)
+frontend/            app/ (telas) · components/ · lib/
+data/                fora do git: seed/ (seus JSONs) · images/ (cache sha256 + print/) · backups/ · logs/
+```
+
+Testes: `docker compose run --rm -v ./backend/tests:/app/tests -v ./data/seed:/seed:ro backend sh -c "pip install -q pytest && pytest -q tests"` · Lint: `cd backend && ruff check .`
+
+Mapeamento de setIds: os apelidos especiais (`sittg`, `czgg`, `artg`, `lortg`, `tr`, `ex1`, `g1`…) estão em `backend/app/catalog.py` (`SEED_ALIASES`). Os outros resolvem automaticamente pelo código oficial da coleção. Você também pode mapear pela tela **Pendências**.

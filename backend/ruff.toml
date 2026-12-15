@@ -1,0 +1,5 @@
+line-length = 160
+target-version = "py312"
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008", "E741", "UP047", "B905"]  # Depends() no FastAPI; nomes curtos (l); genéricos antigos; zip sem strict

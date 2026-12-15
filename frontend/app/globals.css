@@ -1,0 +1,145 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+  html,
+  body {
+    @apply h-full;
+  }
+  body {
+    @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    @apply bg-accent-500/25;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(161 161 170 / 0.4) transparent;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900;
+  }
+  .btn {
+    @apply inline-flex h-8 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-zinc-200 bg-white px-3 text-[13px] font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/40 active:translate-y-px disabled:pointer-events-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800;
+  }
+  .btn-primary {
+    @apply border-accent-600 bg-accent-600 text-white hover:bg-accent-700 dark:border-accent-500 dark:bg-accent-600 dark:text-white dark:hover:bg-accent-500;
+  }
+  .btn-ghost {
+    @apply border-transparent bg-transparent shadow-none hover:bg-zinc-100 dark:bg-transparent dark:hover:bg-zinc-800;
+  }
+  .btn-danger {
+    @apply text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40;
+  }
+  .btn-icon {
+    @apply h-8 w-8 px-0;
+  }
+  .input {
+    @apply h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-accent-500 focus:outline-none focus:ring-2 focus:ring-accent-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500;
+  }
+  .input-inline {
+    @apply h-7 w-full rounded-md border border-transparent bg-transparent px-1.5 text-[13px] hover:border-zinc-200 focus:border-accent-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-accent-500/20 dark:hover:border-zinc-700 dark:focus:bg-zinc-900;
+  }
+  .label {
+    @apply text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-px text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300;
+  }
+  .kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-zinc-200 bg-zinc-50 px-1 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400;
+  }
+  .seg {
+    @apply inline-flex rounded-lg border border-zinc-200 bg-zinc-100/60 p-0.5 dark:border-zinc-800 dark:bg-zinc-900;
+  }
+  .seg > button {
+    @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium text-zinc-500 transition hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100;
+  }
+  .seg > button[data-active="true"] {
+    @apply bg-white text-zinc-900 shadow-sm dark:bg-zinc-700 dark:text-white;
+  }
+  .card-frame {
+    @apply relative aspect-card overflow-hidden rounded-[4.5%/3.2%] bg-zinc-200 dark:bg-zinc-800;
+  }
+}
+
+/* ===== Estúdio de impressão ===== */
+.sheet {
+  width: 210mm;
+  height: 297mm;
+  position: relative;
+  background: white;
+  overflow: hidden;
+}
+.sheet-slot {
+  position: absolute;
+  overflow: hidden;
+}
+.sheet-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+@media screen {
+  .sheet-zoom {
+    zoom: var(--sheet-zoom, 0.6);
+  }
+}
+
+@page {
+  size: A4;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: white !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #print-root,
+  #print-root * {
+    visibility: visible !important;
+  }
+  #print-root {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: block !important;
+    gap: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  #print-root .sheet {
+    box-shadow: none !important;
+    margin: 0 !important;
+    break-after: page;
+    page-break-after: always;
+  }
+  #print-root .sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+  .sheet-zoom {
+    zoom: 1 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

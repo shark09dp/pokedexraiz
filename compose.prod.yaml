@@ -1,0 +1,11 @@
+# Produção: docker compose -f compose.yaml -f compose.prod.yaml up -d
+# Exige no .env: SITE_ADDRESS=seu.dominio.com, PUBLIC_URL=https://seu.dominio.com, SECRET_KEY e POSTGRES_PASSWORD fortes.
+services:
+  backend:
+    environment:
+      APP_ENV: production
+  proxy:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

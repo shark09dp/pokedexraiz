@@ -1,0 +1,185 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+class Set(Base):
+    """Coleção oficial (id canônico = id do TCGdex)."""
+
+    __tablename__ = "sets"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    code: Mapped[str | None] = mapped_column(String(20), index=True)
+    ptcg_id: Mapped[str | None] = mapped_column(String(40))
+    name_en: Mapped[str] = mapped_column(String(200))
+    name_pt: Mapped[str | None] = mapped_column(String(200))
+    series_id: Mapped[str | None] = mapped_column(String(40))
+    series_name: Mapped[str | None] = mapped_column(String(120))
+    release_date: Mapped[str | None] = mapped_column(String(20))
+    printed_total: Mapped[int | None] = mapped_column(Integer)
+    total: Mapped[int | None] = mapped_column(Integer)
+    logo_url: Mapped[str | None] = mapped_column(Text)
+    symbol_url: Mapped[str | None] = mapped_column(Text)
+    has_pt: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    lang: Mapped[str] = mapped_column(String(5), default="en", server_default="en", index=True)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SetAlias(Base):
+    """setId usado nas listas do usuário -> coleção canônica."""
+
+    __tablename__ = "set_aliases"
+
+    alias: Mapped[str] = mapped_column(String(80), primary_key=True)
+    set_id: Mapped[str] = mapped_column(String(40))
+    source: Mapped[str] = mapped_column(String(20), default="seed")
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class Image(Base):
+    __tablename__ = "images"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # sha256
+    path: Mapped[str] = mapped_column(String(200))  # nome do arquivo dentro de IMAGES_DIR
+    mime: Mapped[str | None] = mapped_column(String(40))
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(30))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CatalogCard(Base):
+    """Cache local do catálogo (cartas do TCGdex, com fallback PokemonTCG Data)."""
+
+    __tablename__ = "card_cache"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)  # id TCGdex, ex.: swsh1-94
+    set_id: Mapped[str] = mapped_column(String(40), index=True)
+    local_id: Mapped[str] = mapped_column(String(30))
+    number_norm: Mapped[str] = mapped_column(String(30))
+    name_en: Mapped[str] = mapped_column(String(200))
+    name_pt: Mapped[str | None] = mapped_column(String(200))
+    name_local: Mapped[str | None] = mapped_column(String(200))  # nome no idioma original (ex.: japonês)
+    dex_ids: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
+    rarity: Mapped[str | None] = mapped_column(String(80))
+    image_base_en: Mapped[str | None] = mapped_column(Text)
+    image_base_pt: Mapped[str | None] = mapped_column(Text)
+    image_id: Mapped[str | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
+    image_source: Mapped[str | None] = mapped_column(String(30))
+    pricing: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    detail_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_card_cache_set_num", "set_id", "number_norm"),)
+
+
+class CardList(Base):
+    __tablename__ = "card_lists"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str] = mapped_column(String(140), unique=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(20), default="custom")  # collection|wishlist|priority|substitution|custom
+    icon: Mapped[str | None] = mapped_column(String(40))
+    color: Mapped[str | None] = mapped_column(String(20))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    source_file: Mapped[str | None] = mapped_column(String(200))
+    source_hash: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ListCard(Base):
+    """Uma carta dentro de uma lista do usuário."""
+
+    __tablename__ = "cards"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    list_id: Mapped[int] = mapped_column(ForeignKey("card_lists.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    card_cache_id: Mapped[str | None] = mapped_column(
+        ForeignKey("card_cache.id", ondelete="SET NULL"), index=True
+    )
+
+    raw_name: Mapped[str] = mapped_column(Text)
+    pokedex_number: Mapped[int | None] = mapped_column(Integer, index=True)
+    display_name: Mapped[str] = mapped_column(String(250))
+    pokemon_name: Mapped[str | None] = mapped_column(String(200))
+    variant_tags: Mapped[list[str]] = mapped_column(ARRAY(String(60)), default=list, server_default="{}")
+    card_number: Mapped[str | None] = mapped_column(String(40))
+    number_lookup: Mapped[str | None] = mapped_column(String(40))
+    number_alternatives: Mapped[list[str]] = mapped_column(
+        ARRAY(String(40)), default=list, server_default="{}"
+    )
+    printed_total: Mapped[str | None] = mapped_column(String(20))
+    set_alias: Mapped[str | None] = mapped_column(String(80), index=True)
+    set_name_raw: Mapped[str | None] = mapped_column(String(250))
+    set_id: Mapped[str | None] = mapped_column(String(40), index=True)  # coleção resolvida
+
+    status: Mapped[str] = mapped_column(String(20), default="wanted")  # owned|wanted
+    to_print: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    price_min: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    price_avg: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    price_max: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    price_currency: Mapped[str | None] = mapped_column(String(5))
+    price_raw_note: Mapped[str | None] = mapped_column(Text)
+    paid_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    notes: Mapped[str | None] = mapped_column(Text)
+    owned_hint: Mapped[str | None] = mapped_column(Text)
+    owned_ref_id: Mapped[int | None] = mapped_column(ForeignKey("cards.id", ondelete="SET NULL"))
+    custom_image_id: Mapped[str | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
+
+    resolution_status: Mapped[str] = mapped_column(String(20), default="pending")
+    # pending|resolved|ambiguous|not_found|manual
+    confidence: Mapped[float | None] = mapped_column(Float)
+    candidates: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    parse_warnings: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list, server_default="{}")
+    original_json: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (Index("ix_cards_list_pos", "list_id", "position"),)
+
+
+class PrintPreset(Base):
+    __tablename__ = "print_presets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ImportRun(Base):
+    __tablename__ = "import_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    file_name: Mapped[str] = mapped_column(String(200))
+    file_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    source: Mapped[str] = mapped_column(String(20), default="upload")  # seed|upload|backup
+    list_id: Mapped[int | None] = mapped_column(ForeignKey("card_lists.id", ondelete="SET NULL"))
+    report: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

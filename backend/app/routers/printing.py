@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..db import get_session
+from ..images import print_ready_path
+from ..models import ListCard, PrintPreset
+from ..printing import PrintCard, PrintConfig, compute_layout, render_pdf
+from ..serialize import Lookup, format_brl, ref_price
+
+router = APIRouter(prefix="/api/print", tags=["print"])
+
+
+class PdfIn(BaseModel):
+    config: PrintConfig = Field(default_factory=PrintConfig)
+    card_ids: list[int]
+
+
+class PresetIn(BaseModel):
+    name: str
+    config: PrintConfig
+
+
+@router.post("/layout")
+async def layout(cfg: PrintConfig) -> dict[str, Any]:
+    return compute_layout(cfg)
+
+
+@router.post("/pdf")
+async def pdf(body: PdfIn, session: AsyncSession = Depends(get_session)) -> Response:
+    if not body.card_ids:
+        raise HTTPException(422, "nenhuma carta selecionada")
+    if len(body.card_ids) > 2000:
+        raise HTTPException(413, "seleção grande demais (máx. 2000 cartas)")
+    items_by_id = {i.id: i for i in (await session.execute(select(ListCard).where(ListCard.id.in_(body.card_ids)))).scalars()}
+    items = [items_by_id[i] for i in body.card_ids if i in items_by_id]
+    lk = await Lookup.build(session, items)
+
+    def build() -> bytes:
+        cards: list[PrintCard] = []
+        for it in items:
+            img, _ = lk.image_of(it)
+            title = (f"#{it.pokedex_number:03d} " if it.pokedex_number else "") + it.display_name
+            number = it.card_number or "?"
+            if it.printed_total:
+                number += f"/{it.printed_total}"
+            code = lk.set_code(it) or ""
+            cards.append(
+                PrintCard(
+                    image=print_ready_path(img) if img else None,
+                    title=title,
+                    subtitle=f"{code} {number}".strip(),
+                    price=format_brl(ref_price(it)),
+                )
+            )
+        return render_pdf(body.config, cards)
+
+    data = await asyncio.to_thread(build)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="pokedex-impressao-{stamp}.pdf"'},
+    )
+
+
+@router.get("/presets")
+async def presets(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+    rows = list((await session.execute(select(PrintPreset).order_by(PrintPreset.name))).scalars())
+    return [{"id": p.id, "name": p.name, "config": p.config} for p in rows]
+
+
+@router.post("/presets")
+async def save_preset(body: PresetIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    p = PrintPreset(name=body.name.strip() or "Preset", config=body.config.model_dump())
+    session.add(p)
+    await session.commit()
+    return {"id": p.id, "name": p.name, "config": p.config}
+
+
+@router.delete("/presets/{preset_id}")
+async def delete_preset(preset_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, bool]:
+    await session.execute(delete(PrintPreset).where(PrintPreset.id == preset_id))
+    await session.commit()
+    return {"ok": True}

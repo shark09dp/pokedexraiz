@@ -1,0 +1,196 @@
+export type ListKind = "collection" | "wishlist" | "priority" | "substitution" | "custom";
+export type CardStatus = "owned" | "wanted";
+export type ResolutionStatus = "pending" | "resolved" | "ambiguous" | "not_found" | "manual";
+
+export interface ListSummary {
+  id: number;
+  name: string;
+  slug: string;
+  kind: ListKind;
+  icon: string | null;
+  color: string | null;
+  description: string | null;
+  position: number;
+  source_file: string | null;
+  count: number;
+  have_count: number;
+  to_print_count?: number;
+  pending_count?: number;
+  value_total?: number;
+  value_missing?: number;
+  paid_total?: number;
+  covers?: string[];
+}
+
+export interface OnlinePrice {
+  cardmarket_avg: number | null;
+  cardmarket_trend: number | null;
+  cardmarket_low: number | null;
+  tcgplayer_market: number | null;
+  tcgplayer_low: number | null;
+  tcgplayer_variant: string | null;
+  updated: string | null;
+}
+
+export interface Card {
+  id: number;
+  list_id: number;
+  list_name: string | null;
+  list_kind: ListKind | null;
+  position: number;
+  raw_name: string;
+  pokedex_number: number | null;
+  display_name: string;
+  pokemon_name: string | null;
+  variant_tags: string[];
+  card_number: string | null;
+  printed_total: string | null;
+  number_full: string | null;
+  set_alias: string | null;
+  set_name_raw: string | null;
+  set_id: string | null;
+  set_name: string | null;
+  set_code: string | null;
+  lang?: string;
+  name_local?: string | null;
+  set_logo: string | null;
+  status: CardStatus;
+  to_print: boolean;
+  in_collection: boolean;
+  price_min: number | null;
+  price_avg: number | null;
+  price_max: number | null;
+  price_ref: number | null;
+  price_currency: string | null;
+  price_raw_note: string | null;
+  paid_price: number | null;
+  notes: string | null;
+  owned_hint: string | null;
+  owned_ref: { id: number; list_id: number; display_name: string; number_full: string; image_url: string | null } | null;
+  resolution_status: ResolutionStatus;
+  confidence: number | null;
+  candidates_count: number;
+  parse_warnings: string[];
+  image_url: string | null;
+  image_source: string | null;
+  has_custom_image: boolean;
+  catalog: {
+    id: string;
+    name_en: string;
+    name_pt: string | null;
+    local_id: string;
+    rarity: string | null;
+    dex_ids: number[] | null;
+    online_price: OnlinePrice | null;
+  } | null;
+  candidates?: Candidate[];
+  added_to_collection?: boolean;
+}
+
+export interface Candidate {
+  card_id: string;
+  name: string;
+  name_en?: string;
+  set_id: string;
+  set_name: string | null;
+  set_code: string | null;
+  lang?: string;
+  name_local?: string | null;
+  local_id: string;
+  printed_total: number | null;
+  score?: number;
+  image: string | null;
+  rarity?: string | null;
+  release_date?: string | null;
+  selected?: boolean;
+}
+
+export interface ListDetail {
+  list: ListSummary;
+  cards: Card[];
+}
+
+export interface Job {
+  id: string;
+  kind: string;
+  label: string;
+  status: "queued" | "running" | "done" | "error";
+  step: string;
+  total: number;
+  done: number;
+  message: string;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+  step_started_at: string | null;
+  history: { step: string; done: number; total: number }[];
+  meta: { list_ids?: number[]; added?: number };
+}
+
+export interface CatalogResult {
+  id: string;
+  name: string;
+  name_en: string;
+  name_pt: string | null;
+  set_id: string;
+  set_name: string;
+  set_code: string | null;
+  lang?: string;
+  name_local?: string | null;
+  series: string | null;
+  release_date: string | null;
+  local_id: string;
+  printed_total: number | null;
+  rarity: string | null;
+  dex_ids: number[] | null;
+  image: string | null;
+  image_local: boolean;
+}
+
+export interface SetInfo {
+  id: string;
+  code: string | null;
+  name: string;
+  name_en: string;
+  series: string | null;
+  release_date: string | null;
+  printed_total: number | null;
+  total: number | null;
+  logo: string | null;
+  aliases: { alias: string; source: string; note: string | null }[];
+  used_by: number;
+}
+
+export interface PrintConfig {
+  grid: "2x2" | "2x3" | "2x4" | "3x3" | "3x4" | "4x4";
+  size_mode: "real" | "fit";
+  gap_mm: number;
+  margin_mm: number;
+  crop_marks: boolean;
+  cut_lines: boolean;
+  footer: boolean;
+  footer_price: boolean;
+  footer_set: boolean;
+}
+
+export interface PrintLayout {
+  page: { width: number; height: number };
+  card: { width: number; height: number };
+  grid: { cols: number; rows: number; x: number; y: number; width: number; height: number };
+  gap: number;
+  size_mode: "real" | "fit";
+  per_page: number;
+  slots: { x: number; y: number }[];
+  marks: { x1: number; y1: number; x2: number; y2: number }[];
+  warnings: string[];
+}
+
+export interface Stats {
+  lists: number;
+  cards: number;
+  resolution: Record<string, number>;
+  sets: number;
+  catalog_cards: number;
+  images: number;
+  last_sync: string | null;
+}

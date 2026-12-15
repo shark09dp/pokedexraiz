@@ -1,0 +1,309 @@
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..catalog import display_code, thumb_url
+from ..db import get_session
+from ..images import media_url, store_image
+from ..models import CardList, CatalogCard, Image, ListCard, Set
+from ..parser import normalize_number, normalize_text
+from ..resolver import MECHANIC_WORDS, enrich_cards
+from ..serialize import serialize_card, serialize_cards
+from ..sources import get_client
+from .lists import add_catalog_card
+
+router = APIRouter(prefix="/api/cards", tags=["cards"])
+
+
+class CardPatch(BaseModel):
+    status: Literal["owned", "wanted"] | None = None
+    to_print: bool | None = None
+    display_name: str | None = None
+    pokedex_number: int | None = None
+    card_number: str | None = None
+    printed_total: str | None = None
+    price_min: float | None = None
+    price_avg: float | None = None
+    price_max: float | None = None
+    paid_price: float | None = None
+    notes: str | None = None
+    variant_tags: list[str] | None = None
+    resolution_status: Literal["manual"] | None = None  # "conferida" sem carta do catálogo
+
+
+class BulkPatch(BaseModel):
+    ids: list[int]
+    status: Literal["owned", "wanted"] | None = None
+    to_print: bool | None = None
+
+
+class ResolveIn(BaseModel):
+    card_cache_id: str | None
+
+
+class CopyIn(BaseModel):
+    list_id: int
+    move: bool = False
+
+
+async def _get_item(session: AsyncSession, card_id: int) -> ListCard:
+    item = await session.get(ListCard, card_id)
+    if not item:
+        raise HTTPException(404, "carta não encontrada")
+    return item
+
+
+async def ensure_in_collection(session: AsyncSession, item: ListCard) -> bool:
+    """Marcar 'Adquirida' numa wishlist adiciona a carta à lista de coleção (se ainda não estiver lá)."""
+    if not item.card_cache_id:
+        return False
+    src_list = await session.get(CardList, item.list_id)
+    if src_list and src_list.kind == "collection":
+        return False
+    coll = (await session.execute(select(CardList).where(CardList.kind == "collection").order_by(CardList.position))).scalars().first()
+    if not coll:
+        return False
+    exists = (await session.execute(
+        select(ListCard.id).where(ListCard.list_id == coll.id, ListCard.card_cache_id == item.card_cache_id)
+    )).first()
+    if exists:
+        row = await session.get(ListCard, exists[0])
+        if row and row.status != "owned":
+            row.status = "owned"
+            return True
+        return False
+    cat = await session.get(CatalogCard, item.card_cache_id)
+    if not cat:
+        return False
+    new = await add_catalog_card(session, coll, cat, "owned")
+    new.display_name = item.display_name
+    new.pokemon_name = item.pokemon_name
+    new.variant_tags = item.variant_tags
+    new.pokedex_number = item.pokedex_number or new.pokedex_number
+    new.card_number = item.card_number or new.card_number
+    new.printed_total = item.printed_total or new.printed_total
+    new.raw_name = item.raw_name
+    new.paid_price = item.paid_price
+    new.custom_image_id = item.custom_image_id
+    return True
+
+
+def _dec(v: float | None) -> Decimal | None:
+    return Decimal(str(round(v, 2))) if v is not None else None
+
+
+@router.get("/{card_id}")
+async def get_card(card_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    return await serialize_card(session, await _get_item(session, card_id))
+
+
+@router.patch("/{card_id}")
+async def patch_card(card_id: int, body: CardPatch, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    item = await _get_item(session, card_id)
+    data = body.model_dump(exclude_unset=True)
+    added = False
+    for k, v in data.items():
+        if k in ("price_min", "price_avg", "price_max", "paid_price"):
+            v = _dec(v)
+            if k != "paid_price" and v is not None and not item.price_currency:
+                item.price_currency = "BRL"
+        setattr(item, k, v)
+    if "card_number" in data:
+        item.number_lookup = normalize_number((data["card_number"] or "").split(" ")[-1]) if data["card_number"] else None
+    if data.get("status") == "owned":
+        added = await ensure_in_collection(session, item)
+    await session.commit()
+    await session.refresh(item)
+    out = await serialize_card(session, item)
+    out["added_to_collection"] = added
+    return out
+
+
+@router.post("/bulk")
+async def bulk_patch(body: BulkPatch, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    items = list((await session.execute(select(ListCard).where(ListCard.id.in_(body.ids)))).scalars())
+    for it in items:
+        if body.to_print is not None:
+            it.to_print = body.to_print
+        if body.status is not None:
+            it.status = body.status
+            if body.status == "owned":
+                await ensure_in_collection(session, it)
+    await session.commit()
+    return {"updated": len(items)}
+
+
+@router.delete("/{card_id}")
+async def delete_card(card_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, bool]:
+    await session.execute(delete(ListCard).where(ListCard.id == card_id))
+    await session.commit()
+    return {"ok": True}
+
+
+@router.post("/{card_id}/copy")
+async def copy_card(card_id: int, body: CopyIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    item = await _get_item(session, card_id)
+    target = await session.get(CardList, body.list_id)
+    if not target:
+        raise HTTPException(404, "lista destino não encontrada")
+    next_pos = (
+        await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == target.id))
+    ).scalar_one() + 1
+    if body.move:
+        item.list_id = target.id
+        item.position = next_pos
+        await session.commit()
+        await session.refresh(item)
+        return await serialize_card(session, item)
+    cols = {c.key: getattr(item, c.key) for c in ListCard.__table__.columns if c.key not in ("id", "created_at", "updated_at")}
+    cols["list_id"] = target.id
+    cols["position"] = next_pos
+    cols["status"] = "owned" if target.kind == "collection" else item.status
+    new = ListCard(**cols)
+    session.add(new)
+    await session.commit()
+    await session.refresh(new)
+    return await serialize_card(session, new)
+
+
+def _base_name(name: str | None) -> str:
+    words = [w for w in normalize_text(name).split() if w not in MECHANIC_WORDS]
+    return " ".join(words)
+
+
+@router.get("/{card_id}/arts")
+async def card_arts(card_id: int, q: str | None = None, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Candidatos do resolvedor + outras artes do mesmo Pokémon no catálogo."""
+    item = await _get_item(session, card_id)
+    sets = {s.id: s for s in (await session.execute(select(Set))).scalars()}
+    term = (q or "").strip() or (item.pokemon_name or item.display_name)
+    base = _base_name(term) or term
+    first_word = base.split()[0] if base else ""
+    conds = []
+    if first_word:
+        conds += [
+            CatalogCard.name_en.ilike(f"%{first_word}%"),
+            CatalogCard.name_pt.ilike(f"%{first_word}%"),
+            CatalogCard.name_local.ilike(f"%{first_word}%"),
+        ]
+    if item.pokedex_number and not q:
+        conds.append(CatalogCard.dex_ids.any(item.pokedex_number))
+    rows: list[CatalogCard] = []
+    if conds:
+        rows = list((await session.execute(select(CatalogCard).where(or_(*conds)).limit(800))).scalars())
+    if base:
+        rows = [r for r in rows if base in normalize_text(r.name_en) or base in normalize_text(r.name_pt) or
+                (item.pokedex_number and r.dex_ids and item.pokedex_number in r.dex_ids)]
+    img_ids = {r.image_id for r in rows if r.image_id}
+    images = {i.id: i for i in (await session.execute(select(Image).where(Image.id.in_(img_ids)))).scalars()} if img_ids else {}
+
+    def card_out(r: CatalogCard) -> dict[str, Any]:
+        s = sets.get(r.set_id)
+        return {
+            "card_id": r.id,
+            "name": r.name_pt or r.name_en,
+            "set_id": r.set_id,
+            "set_name": (s.name_pt or s.name_en) if s else r.set_id,
+            "set_code": display_code(s),
+            "lang": s.lang if s else "en",
+            "name_local": r.name_local,
+            "release_date": s.release_date if s else None,
+            "local_id": r.local_id,
+            "printed_total": s.printed_total if s else None,
+            "rarity": r.rarity,
+            "image": media_url(images.get(r.image_id or "")) or thumb_url(r, s),
+            "selected": r.id == item.card_cache_id,
+        }
+
+    rows.sort(key=lambda r: ((sets.get(r.set_id).release_date if sets.get(r.set_id) else "") or ""), reverse=True)
+    return {
+        "candidates": item.candidates or [],
+        "arts": [card_out(r) for r in rows[:120]],
+        "term": term,
+    }
+
+
+@router.post("/{card_id}/resolve")
+async def resolve_card(card_id: int, body: ResolveIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    item = await _get_item(session, card_id)
+    if body.card_cache_id is None:
+        item.card_cache_id = None
+        item.resolution_status = "pending"
+        item.confidence = None
+        await session.commit()
+        await session.refresh(item)
+        return await serialize_card(session, item)
+    cat = await session.get(CatalogCard, body.card_cache_id)
+    if not cat:
+        raise HTTPException(404, "carta não está no catálogo")
+    item.card_cache_id = cat.id
+    item.set_id = cat.set_id
+    item.resolution_status = "manual"
+    item.confidence = 1.0
+    if not item.card_number:
+        item.card_number = cat.local_id
+        item.number_lookup = cat.number_norm
+    if not item.pokedex_number and cat.dex_ids:
+        item.pokedex_number = cat.dex_ids[0]
+    await session.commit()
+    try:
+        await enrich_cards(None, [cat.id])
+    except Exception:  # noqa: BLE001
+        pass
+    session.expire_all()
+    item = await _get_item(session, card_id)
+    return await serialize_card(session, item)
+
+
+@router.post("/{card_id}/image")
+async def upload_image(
+    card_id: int,
+    file: UploadFile | None = File(None),
+    url: str | None = Form(None),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    item = await _get_item(session, card_id)
+    if file is not None:
+        data = await file.read()
+        if len(data) > 25 * 1024 * 1024:
+            raise HTTPException(413, "imagem muito grande (máx. 25 MB)")
+        mime, source_url, source = file.content_type, None, "upload"
+    elif url:
+        got = await get_client().download(url.strip())
+        if not got:
+            raise HTTPException(400, "não foi possível baixar uma imagem dessa URL")
+        data, mime = got
+        source_url, source = url.strip(), "url"
+    else:
+        raise HTTPException(422, "envie um arquivo ou uma URL")
+    try:
+        img = await store_image(session, data, mime, source_url, source)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    item.custom_image_id = img.id
+    await session.commit()
+    await session.refresh(item)
+    return await serialize_card(session, item)
+
+
+@router.delete("/{card_id}/image")
+async def clear_image(card_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    item = await _get_item(session, card_id)
+    item.custom_image_id = None
+    await session.commit()
+    await session.refresh(item)
+    return await serialize_card(session, item)
+
+
+@router.post("/by-ids")
+async def cards_by_ids(ids: list[int], session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+    items = list((await session.execute(select(ListCard).where(ListCard.id.in_(ids)))).scalars())
+    order = {cid: i for i, cid in enumerate(ids)}
+    items.sort(key=lambda it: order.get(it.id, 0))
+    return await serialize_cards(session, items)

@@ -1,0 +1,14 @@
+data/
+.env
+node_modules/
+.next/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.dump
+.venv/
+.ruff_cache/
+coverage/
+*.log
+# JSONs pessoais nunca vão para o repositório (ficam em data/seed)
+/*.json

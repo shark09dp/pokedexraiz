@@ -1,0 +1,28 @@
+# SITE_ADDRESS=":80" (rede local, HTTP) ou "seu.dominio.com" (produção, HTTPS automático via Let's Encrypt).
+{$SITE_ADDRESS}
+
+encode zstd gzip
+
+# Uploads (importação de arquivos e fotos) podem ser grandes.
+request_body {
+	max_size 40MB
+}
+
+handle /api/* {
+	reverse_proxy backend:8000
+}
+
+handle /media/* {
+	reverse_proxy backend:8000
+}
+
+handle {
+	reverse_proxy frontend:3000
+}
+
+header {
+	X-Content-Type-Options nosniff
+	Referrer-Policy strict-origin-when-cross-origin
+	X-Frame-Options SAMEORIGIN
+	-Server
+}
