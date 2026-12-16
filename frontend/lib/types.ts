@@ -221,9 +221,71 @@ export interface AdminUser {
   role: "admin" | "user";
   is_active: boolean;
   must_change_password: boolean;
+  ai_daily_limit: number | null;
   last_login_at: string | null;
   created_at: string | null;
   lists: number;
   cards: number;
   temporary_password?: string;
+}
+
+export type AiProvider = "google" | "anthropic";
+
+export interface AiFeatureConfig {
+  provider: AiProvider;
+  model: string;
+  credential_id: number | null;
+}
+
+export interface AiConfig {
+  paused: boolean;
+  daily_limit: number;
+  features: Record<string, AiFeatureConfig>;
+}
+
+export interface AiCredential {
+  id: number;
+  provider: AiProvider;
+  label: string;
+  key_hint: string;
+  status: "untested" | "ok" | "error";
+  status_message: string | null;
+  last_tested_at: string | null;
+  created_at: string | null;
+}
+
+export interface AiAdmin {
+  config: AiConfig;
+  features: Record<string, string>;
+  providers: Record<AiProvider, { name: string; default_model: string; suggestions: string[]; env_key: boolean }>;
+  credentials: AiCredential[];
+}
+
+export interface AiUsageRow {
+  calls: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  user_id?: number | null;
+  name?: string;
+  feature?: string;
+  provider?: string;
+  model?: string;
+}
+
+export interface AiUsage {
+  days: number;
+  totals: AiUsageRow;
+  by_user: AiUsageRow[];
+  by_feature: AiUsageRow[];
+  by_model: AiUsageRow[];
+  recent_errors: { created_at: string; user: string; feature: string; provider: string; model: string; reason: string | null; code: number | null }[];
+}
+
+export interface AiStatus {
+  paused: boolean;
+  daily_limit: number;
+  used_today: number;
+  remaining: number;
+  features: Record<string, { provider: AiProvider; provider_name: string; data_notice: boolean; ready: boolean; problem: string | null }>;
 }

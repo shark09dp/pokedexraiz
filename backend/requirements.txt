@@ -14,3 +14,7 @@ rapidfuzz>=3.10
 # Usuários (F7): senha e sessão
 bcrypt>=4.2
 PyJWT>=2.9
+# IA (F9): chaves criptografadas e provedores
+cryptography>=44
+google-genai>=1.0
+anthropic>=0.70

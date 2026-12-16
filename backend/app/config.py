@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # Atrás do Caddy: o IP de quem acessa vem do X-Forwarded-For (só para o limite de tentativas).
     trust_proxy: bool = False
 
+    # IA (F9): reserva quando o administrador não cadastrou chave no Admin
+    gemini_api_key: str = ""
+    anthropic_api_key: str = ""
+
     @property
     def production(self) -> bool:
         return self.app_env.strip().lower() == "production"

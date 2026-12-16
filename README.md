@@ -22,7 +22,7 @@ O andamento aparece no rodapé do menu lateral. Depois disso, listas, fichário,
 
 **Primeiro acesso:** a tela de login pede nome, e-mail e senha e cria a conta de **administrador**, que fica com as listas que já estavam no sistema. Não há cadastro aberto: os demais usuários são criados pelo administrador em **Admin**, com uma senha provisória que a pessoa troca no primeiro login. Cada usuário vê só as próprias listas; o catálogo e o cache de imagens são compartilhados. Em produção, o primeiro acesso exige o `SETUP_CODE` do `.env`.
 
-Configuração por `.env` (veja `.env.example`): `BIND_ADDR` (127.0.0.1 = só este PC; 0.0.0.0 = rede local), `HTTP_PORT` (80), `APP_PORT` (3010), `BACKEND_PORT` (8010), `SEED_DIR` (`./data/seed`), `IMAGE_TAG`, `SECRET_KEY` (assina as sessões), `SETUP_CODE`, `COOKIE_SECURE` e `SESSION_HOURS`.
+Configuração por `.env` (veja `.env.example`): `BIND_ADDR` (127.0.0.1 = só este PC; 0.0.0.0 = rede local), `HTTP_PORT` (80), `APP_PORT` (3010), `BACKEND_PORT` (8010), `SEED_DIR` (`./data/seed`), `IMAGE_TAG`, `SECRET_KEY` (assina as sessões), `SETUP_CODE`, `COOKIE_SECURE`, `SESSION_HOURS` e, como reserva da IA, `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`.
 
 ## Ambientes e deploy
 
@@ -62,11 +62,13 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 | **Estúdio de Impressão** | A4 com 4/6/8/9/12/16 cartas. O 3×3 sai no **tamanho real 63×88 mm**. Espaçamento, margem, marcas de corte, linha tracejada, rodapé e presets. Ctrl+P ou **PDF** (ReportLab) |
 | **Importar & Dados** | Importar JSON com preview, baixar imagens, backup e restauração das suas listas. O administrador também reimporta a pasta seed e sincroniza catálogo e preços |
 | **Minha conta** | Trocar a senha (encerra as outras sessões) e sair |
-| **Admin** | Só administradores: criar usuários (senha provisória exibida uma vez), mudar papel, desativar, gerar nova senha provisória, encerrar sessões e excluir contas. O último administrador ativo não pode ser rebaixado nem removido |
+| **Admin** | Só administradores: criar usuários (senha provisória exibida uma vez), mudar papel, desativar, gerar nova senha provisória, encerrar sessões e excluir contas. O último administrador ativo não pode ser rebaixado nem removido. Aba **IA**: chaves (Gemini/Claude), provedor e modelo por recurso, limite diário, pausa geral. Aba **Uso**: chamadas, erros e tokens por usuário, recurso e modelo |
 
 `Ctrl+K` abre a paleta de comandos (navegação e busca em todas as listas).
 
 ## Regras importantes
+
+- **IA:** o administrador escolhe, por recurso, o provedor (Google Gemini ou Anthropic Claude), o modelo e a chave. As chaves ficam **criptografadas no banco** (derivadas do `SECRET_KEY`: se ele mudar, cadastre as chaves de novo) e nunca voltam pela API; sem chave cadastrada, vale a do `.env`. Não há troca automática de chave. Toda chamada fica registrada (usuário, recurso, modelo, versão do prompt, tokens, duração, erro). Cada usuário tem um limite diário (geral ou próprio). A IA só propõe: nada é gravado sem você confirmar. **Plano gratuito do Gemini:** o Google pode usar o conteúdo enviado para melhorar os produtos dele; as telas de envio avisam.
 
 - **Coleções e desejos:** você pode ter várias listas do tipo *Coleção* (por exemplo Principal, Retrô, Iniciais Kanto). Cada carta de uma coleção é **uma cópia física**, com estado (NM a DMG), idioma, acabamento, graduação, data e local da compra e preço pago; "Mais uma cópia" duplica a linha. Uma lista de desejos pode ser **ligada a uma coleção** (Editar lista → Coleção ligada).
 - **"Tenho"** numa lista de desejos ligada conta só a coleção ligada; sem ligação, conta qualquer coleção sua. O painel da carta mostra quantas cópias você tem.
@@ -88,7 +90,7 @@ scripts/             atualização automática do develop (Windows)
 .github/workflows/   CI, imagens (GHCR) e deploy de produção
 backend/app/         parser.py (formato do nome) · catalog.py (sincronização + apelidos de coleção)
                      resolver.py (carta → catálogo → imagem) · printing.py (layout A4 + PDF)
-                     routers/ (API REST) · alembic/ (migrações)
+                     ai/ (provedores, configuração, prompts, chamada única) · routers/ (API REST) · alembic/ (migrações)
 backend/tests/       testes do parser, incluindo todos os nomes reais de data/seed (pulado no CI, onde a pasta não existe)
 frontend/            app/ (telas) · components/ · lib/
 data/                fora do git: seed/ (seus JSONs) · images/ (cache sha256 + print/) · backups/ · logs/

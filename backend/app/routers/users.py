@@ -38,6 +38,7 @@ class UserUpdate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     role: Role
     is_active: bool
+    ai_daily_limit: int | None = Field(default=None, ge=0, le=10000)  # vazio = o limite geral da IA
 
 
 async def _get(session: AsyncSession, user_id: int) -> User:
@@ -59,6 +60,7 @@ async def _out(session: AsyncSession, user: User) -> dict[str, Any]:
         "role": user.role,
         "is_active": user.is_active,
         "must_change_password": user.must_change_password,
+        "ai_daily_limit": user.ai_daily_limit,
         "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
         "created_at": user.created_at.isoformat() if user.created_at else None,
         "lists": lists or 0,
@@ -111,6 +113,7 @@ async def update_user(user_id: int, body: UserUpdate, session: AsyncSession = De
     if (body.role, body.is_active) != (user.role, user.is_active):
         user.token_version += 1  # o novo papel ou a desativação valem na hora
     user.name, user.role, user.is_active = body.name.strip(), body.role, body.is_active
+    user.ai_daily_limit = body.ai_daily_limit
     await session.commit()
     await session.refresh(user)
     return await _out(session, user)

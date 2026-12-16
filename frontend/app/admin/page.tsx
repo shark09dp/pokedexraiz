@@ -1,16 +1,21 @@
 "use client";
 
 import clsx from "clsx";
-import { KeyRound, LogOut, Plus, Trash2, UserCog, Users } from "lucide-react";
+import { BarChart3, KeyRound, LogOut, Plus, Sparkles, Trash2, UserCog, Users } from "lucide-react";
 import { useState } from "react";
 import useSWR from "swr";
+import { AiTab, UsageTab } from "@/components/admin/AiTabs";
 import { useSession } from "@/components/AuthGate";
 import { Modal } from "@/components/Modal";
 import { useToast } from "@/components/Toast";
 import { api } from "@/lib/api";
 import type { AdminUser } from "@/lib/types";
 
-const TABS = [{ id: "users", label: "Usuários", icon: Users }] as const;
+const TABS = [
+  { id: "users", label: "Usuários", icon: Users },
+  { id: "ai", label: "IA", icon: Sparkles },
+  { id: "usage", label: "Uso", icon: BarChart3 },
+] as const;
 type Tab = (typeof TABS)[number]["id"];
 
 export default function AdminPage() {
@@ -35,6 +40,8 @@ export default function AdminPage() {
         </div>
       </header>
       {tab === "users" && <UsersTab />}
+      {tab === "ai" && <AiTab />}
+      {tab === "usage" && <UsageTab />}
     </div>
   );
 }
@@ -152,6 +159,7 @@ function UserDialog({ user, onClose, onSaved }: { user?: AdminUser; onClose: () 
   const [email, setEmail] = useState(user?.email ?? "");
   const [role, setRole] = useState<"admin" | "user">(user?.role ?? "user");
   const [active, setActive] = useState(user?.is_active ?? true);
+  const [aiLimit, setAiLimit] = useState(user?.ai_daily_limit?.toString() ?? "");
   const [error, setError] = useState<string | null>(null);
 
   const save = async (e: React.FormEvent) => {
@@ -159,7 +167,10 @@ function UserDialog({ user, onClose, onSaved }: { user?: AdminUser; onClose: () 
     setError(null);
     try {
       const saved = user
-        ? await api<AdminUser>(`/api/admin/users/${user.id}`, { method: "PUT", json: { name, role, is_active: active } })
+        ? await api<AdminUser>(`/api/admin/users/${user.id}`, {
+            method: "PUT",
+            json: { name, role, is_active: active, ai_daily_limit: aiLimit === "" ? null : Number(aiLimit) },
+          })
         : await api<AdminUser>("/api/admin/users", { method: "POST", json: { name, email, role } });
       onSaved(saved);
       onClose();
@@ -191,6 +202,20 @@ function UserDialog({ user, onClose, onSaved }: { user?: AdminUser; onClose: () 
           {user && (
             <label className="flex items-center gap-2 text-[13px]">
               <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Conta ativa
+            </label>
+          )}
+          {user && (
+            <label className="block">
+              <span className="label">Limite diário de IA</span>
+              <input
+                className="input mt-1"
+                type="number"
+                min={0}
+                max={10000}
+                placeholder="Vazio: o limite geral"
+                value={aiLimit}
+                onChange={(e) => setAiLimit(e.target.value)}
+              />
             </label>
           )}
           {user && <p className="text-[11.5px] text-zinc-500">Mudar o papel ou desativar encerra as sessões abertas dessa pessoa.</p>}
