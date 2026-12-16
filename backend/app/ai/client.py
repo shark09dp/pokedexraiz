@@ -65,11 +65,14 @@ async def generate(session: AsyncSession, user: User, feature: str, prompt: Prom
     return reply.parsed  # type: ignore[return-value]
 
 
-async def tool_turn(session: AsyncSession, user: User, feature: str, prompt: Prompt, history: list[Any],
-                    tools: list[dict[str, Any]], first: bool, resolved: Resolved | None = None) -> tuple[Reply, Resolved]:
-    """Uma rodada do assistente com ferramentas. O limite diário é conferido só na primeira rodada da pergunta."""
-    if resolved is None:
-        _, resolved = await _admit(session, user, feature, check_limit=first)
+async def prepare(session: AsyncSession, user: User, feature: str) -> Resolved:
+    """Confere pausa e limite antes de uma conversa com ferramentas (conferido uma vez por pergunta; cada rodada conta no uso)."""
+    return (await _admit(session, user, feature, check_limit=True))[1]
+
+
+async def tool_turn(session: AsyncSession, user: User, feature: str, prompt: Prompt, resolved: Resolved, history: list[Any],
+                    tools: list[dict[str, Any]]) -> Reply:
+    """Uma rodada do assistente com ferramentas, registrada como qualquer chamada."""
     started = time.monotonic()
     try:
         reply = await providers.tool_turn(resolved, prompt.system, history, tools)
@@ -77,4 +80,4 @@ async def tool_turn(session: AsyncSession, user: User, feature: str, prompt: Pro
         await _log(session, user, feature, resolved, prompt, started, None, error)
         raise
     await _log(session, user, feature, resolved, prompt, started, reply, None)
-    return reply, resolved
+    return reply

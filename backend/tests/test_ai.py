@@ -317,3 +317,75 @@ async def test_pending_suggestions_only_pick_existing_candidates(admin, make_cli
 
     other = await create_user(admin, make_client, "caio@example.com")
     assert (await other.post("/api/ai/pending/suggest", json={"item_ids": ids})).status_code == 404
+
+
+# ---------- F12: assistente ----------
+
+
+async def test_assistant_runs_tools_and_only_proposes(admin, make_client, monkeypatch):
+    await _catalog([("sv3pt5-6", "Charizard ex", [6], "Double rare")])
+    wish = (await admin.post("/api/lists", json={"name": "Desejos", "kind": "wishlist"})).json()
+    turns: list[list] = []
+
+    async def tool_turn(resolved, system, history, tools):
+        turns.append(list(history))
+        n = len(turns)
+        if n == 1:
+            assert history == [{"role": "user", "content": "quero o Charizard da 151"}]
+            return providers.Reply(tool_calls=[{"id": "t1", "name": "search_catalog", "input": {"query": "Charizard", "set": "sv3pt5"}},
+                                               {"id": "t2", "name": "list_my_lists", "input": {}}], raw_assistant=[])
+        if n == 2:
+            results = history[-1]["content"]
+            assert "sv3pt5-6" in results[0]["content"] and "Desejos" in results[1]["content"]
+            return providers.Reply(tool_calls=[{"id": "t3", "name": "propose_add_cards",
+                                                "input": {"list_id": wish["id"], "card_ids": ["sv3pt5-6", "inventada"], "reason": "pedido"}}],
+                                   raw_assistant=[])
+        return providers.Reply(text="Propus adicionar o Charizard ex à sua lista Desejos.")
+
+    monkeypatch.setattr(providers, "tool_turn", tool_turn)
+    await admin.post("/api/admin/ai/credentials", json={"provider": "anthropic", "label": "C", "key": "sk-ant-teste-1234"})
+    config = (await admin.get("/api/admin/ai")).json()["config"]
+    config["features"] = {"assistant": {"provider": "anthropic", "model": "", "credential_id": None}}
+    await admin.put("/api/admin/ai", json=config)
+
+    r = await admin.post("/api/ai/assistant", json={"messages": [{"role": "user", "text": "quero o Charizard da 151"}]})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["reply"].startswith("Propus") and out["tools"] == ["search_catalog", "list_my_lists", "propose_add_cards"]
+    assert out["proposals"] == [{"type": "add_cards", "card_ids": ["sv3pt5-6"], "reason": "pedido", "list_id": wish["id"], "list_name": "Desejos"}]
+    # nada foi gravado; cada rodada ficou registrada
+    assert (await admin.get("/api/lists")).json()[0]["count"] == 0
+    assert (await admin.get("/api/admin/ai/usage")).json()["by_feature"][0] == {
+        "feature": "assistant", "calls": 3, "errors": 0, "input_tokens": 0, "output_tokens": 0}
+
+    # lista de outro usuário não entra em proposta
+    other = await create_user(admin, make_client, "dora@example.com")
+    turns.clear()
+
+    async def foreign(resolved, system, history, tools):
+        if len(turns) == 0:
+            turns.append(1)
+            return providers.Reply(tool_calls=[{"id": "x", "name": "propose_add_cards",
+                                                "input": {"list_id": wish["id"], "card_ids": ["sv3pt5-6"], "reason": "?"}}], raw_assistant=[])
+        assert "não encontrada" in history[-1]["content"][0]["content"]
+        return providers.Reply(text="Não achei essa lista.")
+
+    monkeypatch.setattr(providers, "tool_turn", foreign)
+    r = await other.post("/api/ai/assistant", json={"messages": [{"role": "user", "text": "adicione"}]})
+    assert r.json()["proposals"] == []
+
+
+def test_tool_history_formats_per_provider():
+    from google.genai import types
+
+    history = providers.start_history("google", [("user", "oi"), ("assistant", "olá"), ("user", "e aí")])
+    assert [c.role for c in history] == ["user", "model", "user"]
+    call = types.Content(role="model", parts=[types.Part(function_call=types.FunctionCall(name="list_my_lists", args={}, id="abc"))])
+    reply = providers.Reply(raw_assistant=call, tool_calls=[{"id": "abc", "name": "list_my_lists", "input": {}, "native_id": "abc"}])
+    providers.add_tool_results("google", history, reply, [[{"id": 1}]])
+    response = history[-1].parts[0].function_response
+    assert history[-2] is call and response.name == "list_my_lists" and response.id == "abc" and response.response == {"result": [{"id": 1}]}
+
+    history = providers.start_history("anthropic", [("user", "oi")])
+    providers.add_tool_results("anthropic", history, providers.Reply(raw_assistant=["bloco"], tool_calls=[{"id": "t", "name": "x", "input": {}}]), [{"a": 1}])
+    assert history[-1] == {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": '{"a": 1}'}]}

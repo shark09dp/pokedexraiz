@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import pipelines
-from ..ai import providers
+from ..ai import assistant, providers
 from ..ai.building import (
     BUILD_PROMPT,
     PENDING_PROMPT,
@@ -178,6 +178,26 @@ async def pending_suggest(body: PendingIn, session: AsyncSession = Depends(get_s
             suggestions.append({"item_id": choice.item_id, "candidate_id": choice.candidate_id if ok else None,
                                 "confidence": choice.confidence if ok else "baixa", "reason": choice.reason})
     return {"suggestions": suggestions}
+
+
+# ---------- F12: assistente ----------
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class ChatIn(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=30)
+
+
+@router.post("/api/ai/assistant")
+async def assistant_chat(body: ChatIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    """Uma pergunta ao assistente. As propostas voltam para a tela; nada é gravado aqui."""
+    if body.messages[-1].role != "user":
+        raise HTTPException(422, "A última mensagem precisa ser do usuário.")
+    return await assistant.ask(session, user, [(m.role, m.text) for m in body.messages[-20:]])
 
 
 # ---------- administrador ----------

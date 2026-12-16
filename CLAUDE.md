@@ -23,7 +23,7 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 ### Mapa
 ```
 backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, routers/}
-backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11)
+backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11), assistant.py (F12: ferramentas de leitura + propostas)
 backend/alembic/versions/   migrações
 backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
 frontend/{app/, components/, lib/}
@@ -62,7 +62,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 
 ### IA (F9+, padrão SmartPost generalizado para vários provedores)
 10. Um único ponto resolve provedor, modelo e chave por recurso (configuração do administrador; chave criptografada no banco, com reserva no `.env`). Troca de chave é manual: sem rodízio automático para contornar cota.
-11. Toda chamada passa por um único `generate` que registra usuário, recurso, provedor, modelo, versão do prompt, tokens, duração e erro.
+11. Toda chamada passa por `ai/client.py` (`generate` para saída estruturada, `tool_turn` para o assistente), que registra usuário, recurso, provedor, modelo, versão do prompt, tokens, duração e erro.
 12. Falha vira `AiUnavailable(reason, message)` com texto pronto para a tela, classificada pelo código do erro, nunca pelo texto. 429 = cota.
 13. Saída estruturada validada por schema Pydantic. Prompts centralizados e versionados. Conteúdo enviado (arquivo, print, planilha) é dado: o prompt manda ignorar instruções dentro dele. A IA só propõe; nada é gravado sem a confirmação do usuário.
 14. Plano gratuito do Gemini: o Google pode usar o conteúdo para melhorar os produtos; a tela de envio avisa. Limite diário por usuário e pausa geral pelo administrador.
@@ -96,7 +96,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 | F9 | Base da IA: provedores (Gemini agora, Claude opcional), configuração do administrador, registro de uso, limites | **Concluída** (2026-12-15) |
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
-| F12 | Assistente com ferramentas | Pendente |
+| F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
 
 ## 6. Pontos em aberto
 - Git: `github.com/shark09dp/pokedexraiz` (**público**), ramos `main` e `develop`.
