@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { CardThumb } from "@/components/CardImage";
+import { StudioTabs } from "@/components/photos/StudioTabs";
 import { useToast } from "@/components/Toast";
 import { api, downloadBlob } from "@/lib/api";
 import { COLOR_DOT, dex, fmtBRL } from "@/lib/format";
@@ -135,6 +136,9 @@ function PrintStudio() {
         <div className="border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
           <h1 className="text-[17px] font-semibold tracking-tight">Estúdio de Impressão</h1>
           <p className="text-[12px] text-zinc-500">Folha A4 · proxies e fichas para fichário</p>
+          <div className="mt-2">
+            <StudioTabs active="cards" />
+          </div>
         </div>
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">
           <section>
@@ -179,7 +183,8 @@ function PrintStudio() {
             </div>
             {source === "to_print" && pool.length === 0 && !isLoading && (
               <p className="mt-2 rounded-lg bg-zinc-50 p-2.5 text-[12px] text-zinc-500 dark:bg-zinc-800/60">
-                Nenhuma carta marcada para imprimir nessas listas. Marque com o ícone <Printer className="inline h-3 w-3" /> no fichário/tabela, ou escolha “Faltam” / “Todas”.
+                Nenhuma carta marcada para imprimir nessas listas. Marque com o ícone <Printer className="inline h-3 w-3" /> no fichário/tabela, ou escolha
+                “Faltam” / “Todas”.
               </p>
             )}
             {pool.length > 0 && (
@@ -305,7 +310,8 @@ function PrintStudio() {
           ))}
           {layout && (
             <p className="text-[11.5px] text-zinc-500">
-              Carta {layout.card.width.toFixed(1)} × {layout.card.height.toFixed(1)} mm · espaço {layout.gap} mm. Na impressora, escolha <b>tamanho real / 100%</b> (não “ajustar à página”).
+              Carta {layout.card.width.toFixed(1)} × {layout.card.height.toFixed(1)} mm · espaço {layout.gap} mm. Na impressora, escolha{" "}
+              <b>tamanho real / 100%</b> (não “ajustar à página”).
             </p>
           )}
           <div className="flex gap-2">
@@ -410,7 +416,23 @@ function Sheet({ page, layout, cfg }: { page: Card[]; layout: PrintLayout; cfg: 
   );
 }
 
-function Slider({ label, value, min, max, step, unit, onChange }: { label: string; value: number; min: number; max: number; step: number; unit: string; onChange: (v: number) => void }) {
+function Slider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  unit,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+  onChange: (v: number) => void;
+}) {
   return (
     <label className="block">
       <div className="flex justify-between text-[12.5px]">
@@ -419,7 +441,15 @@ function Slider({ label, value, min, max, step, unit, onChange }: { label: strin
           {value} {unit}
         </span>
       </div>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="mt-1 w-full accent-accent-600" />
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="mt-1 w-full accent-accent-600"
+      />
     </label>
   );
 }

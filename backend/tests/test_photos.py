@@ -1,0 +1,125 @@
+"""Estúdio de fotos: folha, efeitos, sessões e PDF."""
+
+import io
+import json
+import time
+
+import pytest
+from PIL import Image
+
+from app.photos import STYLES_BY_ID, PhotoItem, Source, compute_photo_layout, pieces_of, render_piece
+from tests.conftest import create_user
+
+EXPECTED_PER_PAGE = {
+    "ima-quadrado": 20, "ima-retangular": 16, "polaroid": 4, "instax": 10, "retro": 6, "pb-classico": 6, "lomo": 12,
+    "foto-10x15": 2, "foto-3x4": 36, "carta-tcg": 9, "adesivo-redondo": 15, "cabine": 6, "postal": 4, "marcador": 8, "contato": 35,
+}
+
+
+def _jpeg(w: int = 400, h: int = 300, color=(200, 40, 40), orientation: int | None = None) -> bytes:
+    img = Image.new("RGB", (w, h), color)
+    img.paste((20, 120, 220), (0, 0, w // 2, h))
+    out = io.BytesIO()
+    if orientation:
+        exif = Image.Exif()
+        exif[0x0112] = orientation
+        img.save(out, "JPEG", exif=exif)
+    else:
+        img.save(out, "JPEG")
+    return out.getvalue()
+
+
+def test_every_style_fills_the_sheet_as_documented():
+    assert set(EXPECTED_PER_PAGE) == set(STYLES_BY_ID)
+    for sid, expected in EXPECTED_PER_PAGE.items():
+        layout = compute_photo_layout(STYLES_BY_ID[sid])
+        assert layout["per_page"] == expected, sid
+        assert not layout["warnings"], sid
+        for slot in layout["slots"]:  # tudo dentro da folha
+            assert 0 <= slot["x"] and slot["x"] + layout["piece"]["width"] <= 210.001
+            assert 0 <= slot["y"] and slot["y"] + layout["piece"]["height"] <= 297.001
+
+
+def test_layout_rotates_when_more_fit_and_warns_when_nothing_fits():
+    style = STYLES_BY_ID["foto-10x15"].model_copy(update={"width_mm": 150, "height_mm": 100})
+    assert compute_photo_layout(style)["per_page"] == 2
+    big = STYLES_BY_ID["foto-10x15"].model_copy(update={"width_mm": 200, "height_mm": 287, "margin_mm": 10})
+    assert compute_photo_layout(big)["per_page"] == 0 and compute_photo_layout(big)["warnings"]
+
+
+def test_piece_has_real_size_frame_and_effects():
+    src = Source(Image.open(io.BytesIO(_jpeg())).convert("RGB"), "praia.jpg")
+    polaroid = render_piece(STYLES_BY_ID["polaroid"], [(PhotoItem(photo_id="a", caption="Férias"), src)], 300)
+    assert polaroid.size == (round(88 / 25.4 * 300), round(107 / 25.4 * 300))
+    assert polaroid.getpixel((10, 10)) == (251, 250, 247)  # moldura
+    sticker = render_piece(STYLES_BY_ID["adesivo-redondo"], [(PhotoItem(photo_id="a"), src)], 100)
+    assert sticker.getpixel((1, 1)) == (255, 255, 255)  # fora do círculo: papel
+    bw = render_piece(STYLES_BY_ID["pb-classico"], [(PhotoItem(photo_id="a"), src)], 60)
+    r, g, b = bw.getpixel((bw.width // 2, bw.height // 2))
+    assert r == g == b
+    strip = STYLES_BY_ID["cabine"]
+    assert [len(p) for p in pieces_of(strip, [PhotoItem(photo_id="a", copies=5), PhotoItem(photo_id="b", copies=2)])] == [4, 3]
+
+
+def test_crop_offset_moves_the_photo():
+    src = Source(Image.open(io.BytesIO(_jpeg(400, 200))).convert("RGB"), "x.jpg")  # metade esquerda azul
+    style = STYLES_BY_ID["foto-3x4"]
+    left = render_piece(style, [(PhotoItem(photo_id="a", offset_x=-1), src)], 60)
+    right = render_piece(style, [(PhotoItem(photo_id="a", offset_x=1), src)], 60)
+    assert left.getpixel((left.width // 2, 5))[2] > 150 and right.getpixel((right.width // 2, 5))[0] > 150
+
+
+
+
+@pytest.mark.anyio
+async def test_session_upload_preview_and_pdf(admin, make_client):
+    r = await admin.post("/api/photos/sessions")
+    assert r.status_code == 201
+    sid = r.json()["id"]
+    r = await admin.post(f"/api/photos/sessions/{sid}/photos", files={"file": ("celular.jpg", _jpeg(400, 300, orientation=6), "image/jpeg")})
+    assert r.status_code == 201, r.text
+    photo = r.json()
+    assert (photo["width"], photo["height"]) == (300, 400)  # girada pela orientação do celular
+    assert (await admin.post(f"/api/photos/sessions/{sid}/photos", files={"file": ("nota.txt", b"oi", "text/plain")})).status_code == 422
+    assert (await admin.post(f"/api/photos/sessions/{sid}/photos", files={"file": ("quebrada.jpg", b"nada", "image/jpeg")})).status_code == 422
+    assert [p["id"] for p in (await admin.get(f"/api/photos/sessions/{sid}")).json()["photos"]] == [photo["id"]]
+
+    styles = (await admin.get("/api/photos/styles")).json()["styles"]
+    ima = next(s for s in styles if s["id"] == "ima-quadrado")
+    assert ima["per_page"] == 20
+    r = await admin.post("/api/photos/piece", json={"session_id": sid, "style": ima, "items": [{"photo_id": photo["id"]}], "dpi": 50})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert Image.open(io.BytesIO(r.content)).size == (round(50 / 25.4 * 50), round(50 / 25.4 * 50))
+
+    r = await admin.post("/api/photos/pdf", json={"session_id": sid, "style": ima, "items": [{"photo_id": photo["id"], "copies": 21}]})
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    assert r.content.count(b"/Type /Page\n") + r.content.count(b"/Type /Page ") >= 2 or b"/Count 2" in r.content
+
+    other = await create_user(admin, make_client, "eva@example.com")
+    assert (await other.get(f"/api/photos/sessions/{sid}")).status_code == 404
+    assert (await other.post("/api/photos/piece", json={"session_id": sid, "style": ima, "items": [{"photo_id": photo["id"]}]})).status_code == 404
+
+    assert (await admin.delete(f"/api/photos/sessions/{sid}")).status_code == 204
+    assert (await admin.get(f"/api/photos/sessions/{sid}")).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_old_sessions_are_cleaned(admin):
+    from app import photo_sessions
+
+    sid = (await admin.post("/api/photos/sessions")).json()["id"]
+    meta = photo_sessions.base_dir() / "1" / sid / "session.json"
+    meta.write_text(json.dumps({"created_at": time.time() - 25 * 3600}), "utf-8")
+    assert photo_sessions.cleanup() >= 1
+    assert (await admin.get(f"/api/photos/sessions/{sid}")).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_photo_presets_are_separate_from_card_presets(admin):
+    style = (await admin.get("/api/photos/styles")).json()["styles"][0]
+    r = await admin.post("/api/photos/presets", json={"name": "Meu ímã sépia", "style": {**style, "filter": "sepia"}})
+    assert r.status_code == 201 and r.json()["style"]["filter"] == "sepia"
+    assert [p["name"] for p in (await admin.get("/api/photos/presets")).json()] == ["Meu ímã sépia"]
+    assert (await admin.get("/api/print/presets")).json() == []
+    assert (await admin.delete(f"/api/photos/presets/{r.json()['id']}")).status_code == 204
+    assert (await admin.get("/api/photos/presets")).json() == []

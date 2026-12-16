@@ -5,11 +5,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import pipelines
+from . import photo_sessions, pipelines
 from .ai.errors import AiUnavailable
 from .config import settings
 from .images import images_dir
-from .routers import ai, auth, cards, catalog, imports, lists, printing, system, users
+from .routers import ai, auth, cards, catalog, imports, lists, photos, printing, system, users
 from .sources import close_client
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -19,6 +19,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     images_dir()
+    photo_sessions.cleanup()  # fotos de sessões com mais de 24 horas
     if settings.auto_bootstrap:
         pipelines.start("bootstrap")
     yield
@@ -26,7 +27,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Pokédex TCG", version="1.0.0", lifespan=lifespan)
-for r in (system.router, auth.router, users.router, lists.router, cards.router, catalog.router, imports.router, printing.router, ai.router):
+for r in (system.router, auth.router, users.router, lists.router, cards.router, catalog.router, imports.router, printing.router, ai.router, photos.router):
     app.include_router(r)
 
 

@@ -289,3 +289,61 @@ export interface AiStatus {
   remaining: number;
   features: Record<string, { provider: AiProvider; provider_name: string; data_notice: boolean; ready: boolean; problem: string | null }>;
 }
+
+export type PhotoFilter = "none" | "vivid" | "bw" | "sepia" | "vintage" | "seventies" | "lomo" | "warm" | "cool" | "high_contrast";
+
+export interface PhotoStyle {
+  id: string;
+  name: string;
+  description: string;
+  width_mm: number;
+  height_mm: number;
+  shape: "rect" | "rounded" | "circle";
+  corner_mm: number;
+  frame_top: number;
+  frame_right: number;
+  frame_bottom: number;
+  frame_left: number;
+  frame_color: string;
+  fit: "cover" | "contain";
+  filter: PhotoFilter;
+  grain: number;
+  vignette: number;
+  caption: "none" | "text" | "filename";
+  caption_font: "hand" | "sans";
+  caption_size_mm: number;
+  caption_color: string;
+  photos_per_piece: number;
+  cell_gap_mm: number;
+  gap_mm: number;
+  margin_mm: number;
+  cut: "marks" | "lines" | "none";
+  rotate_to_fit: boolean;
+  per_page?: number;
+}
+
+export interface PhotoItem {
+  photo_id: string;
+  copies: number;
+  rotate: 0 | 90 | 180 | 270;
+  zoom: number;
+  offset_x: number;
+  offset_y: number;
+  caption: string;
+}
+
+export interface PhotoMeta {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+}
+
+export interface PhotoLayout {
+  piece: { width: number; height: number };
+  rotated: boolean;
+  per_page: number;
+  slots: { x: number; y: number }[];
+  marks: { x1: number; y1: number; x2: number; y2: number }[];
+  warnings: string[];
+}

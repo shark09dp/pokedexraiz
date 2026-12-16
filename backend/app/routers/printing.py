@@ -76,13 +76,14 @@ async def pdf(body: PdfIn, session: AsyncSession = Depends(get_session), user: U
 
 @router.get("/presets")
 async def presets(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
-    rows = list((await session.execute(select(PrintPreset).where(PrintPreset.owner_id == user.id).order_by(PrintPreset.name))).scalars())
+    stmt = select(PrintPreset).where(PrintPreset.owner_id == user.id, PrintPreset.kind == "cards").order_by(PrintPreset.name)
+    rows = list((await session.execute(stmt)).scalars())
     return [{"id": p.id, "name": p.name, "config": p.config} for p in rows]
 
 
 @router.post("/presets")
 async def save_preset(body: PresetIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
-    p = PrintPreset(owner_id=user.id, name=body.name.strip() or "Preset", config=body.config.model_dump())
+    p = PrintPreset(owner_id=user.id, name=body.name.strip() or "Preset", kind="cards", config=body.config.model_dump())
     session.add(p)
     await session.commit()
     return {"id": p.id, "name": p.name, "config": p.config}
@@ -90,6 +91,6 @@ async def save_preset(body: PresetIn, session: AsyncSession = Depends(get_sessio
 
 @router.delete("/presets/{preset_id}")
 async def delete_preset(preset_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, bool]:
-    await session.execute(delete(PrintPreset).where(PrintPreset.id == preset_id, PrintPreset.owner_id == user.id))
+    await session.execute(delete(PrintPreset).where(PrintPreset.id == preset_id, PrintPreset.owner_id == user.id, PrintPreset.kind == "cards"))
     await session.commit()
     return {"ok": True}

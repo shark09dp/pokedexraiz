@@ -6,6 +6,7 @@ Sem PostgreSQL acessível, os testes que usam o banco são pulados; os do parser
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -22,6 +23,7 @@ os.environ["DATABASE_URL"] = TEST_URL
 os.environ["AUTO_BOOTSTRAP"] = "false"
 os.environ.setdefault("SECRET_KEY", "teste-" + "x" * 40)
 os.environ["APP_ENV"] = "development"
+os.environ["PHOTOS_DIR"] = tempfile.mkdtemp(prefix="photo-sessions-")
 
 
 def _prepare_database() -> str | None:
