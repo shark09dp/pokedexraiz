@@ -37,6 +37,7 @@ class CommitIn(BaseModel):
     list_name: str | None = None
     kind: Literal["collection", "wishlist", "priority", "substitution", "custom"] | None = None
     target_list_id: int | None = None
+    source: Literal["upload", "ai"] = "upload"
 
 
 async def _read_json(file: UploadFile) -> tuple[bytes, Any]:
@@ -75,7 +76,7 @@ async def preview(file: UploadFile = File(...), session: AsyncSession = Depends(
 
 @router.post("/import/commit")
 async def commit(body: CommitIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
-    return await commit_items(session, user, body)
+    return await commit_items(session, user, body, body.source)
 
 
 async def commit_items(session: AsyncSession, user: User, body: CommitIn, source: str = "upload") -> dict[str, Any]:
