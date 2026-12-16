@@ -12,13 +12,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import pipelines
+from ..auth import current_user, get_my_list, my_list_ids, require_admin
 from ..db import get_session
-from ..importer import create_list, file_hash, guess_list_meta, import_items, link_owned_refs, preview_items
-from ..models import CardList, CatalogCard, Image, ImportRun, ListCard, SetAlias
+from ..importer import create_list, file_hash, guess_list_meta, import_items, link_owned_refs, preview_items, slugify
+from ..models import CardList, CatalogCard, Image, ImportRun, ListCard, SetAlias, User
 from ..parser import extract_items
 from ..resolver import ResolveContext
 
-router = APIRouter(prefix="/api", tags=["import"])
+router = APIRouter(prefix="/api", tags=["import"], dependencies=[Depends(current_user)])
 
 EXPORT_FIELDS = [
     "position", "card_cache_id", "raw_name", "pokedex_number", "display_name", "pokemon_name", "variant_tags",
@@ -47,7 +48,8 @@ async def _read_json(file: UploadFile) -> tuple[bytes, Any]:
 
 
 @router.post("/import/preview")
-async def preview(file: UploadFile = File(...), session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def preview(file: UploadFile = File(...), session: AsyncSession = Depends(get_session),
+                  user: User = Depends(current_user)) -> dict[str, Any]:
     data, parsed = await _read_json(file)
     try:
         raw_items = extract_items(parsed)
@@ -56,8 +58,10 @@ async def preview(file: UploadFile = File(...), session: AsyncSession = Depends(
     ctx = await ResolveContext.load(session, with_cards=False)
     h = file_hash(data)
     meta = guess_list_meta(file.filename or "lista.json")
-    existing = (await session.execute(select(CardList).where(CardList.source_file == file.filename))).scalars().first()
-    already = (await session.execute(select(ImportRun.id).where(ImportRun.file_hash == h))).first() is not None
+    existing = (await session.execute(
+        select(CardList).where(CardList.source_file == file.filename, CardList.owner_id == user.id)
+    )).scalars().first()
+    already = (await session.execute(select(ImportRun.id).where(ImportRun.file_hash == h, ImportRun.owner_id == user.id))).first() is not None
     return {
         "file_name": file.filename,
         "file_hash": h,
@@ -70,16 +74,20 @@ async def preview(file: UploadFile = File(...), session: AsyncSession = Depends(
 
 
 @router.post("/import/commit")
-async def commit(body: CommitIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def commit(body: CommitIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    return await commit_items(session, user, body)
+
+
+async def commit_items(session: AsyncSession, user: User, body: CommitIn, source: str = "upload") -> dict[str, Any]:
+    """Grava itens no formato do JSON numa lista do usuário (existente ou nova) e dispara a identificação."""
     if body.target_list_id:
-        lst = await session.get(CardList, body.target_list_id)
-        if not lst:
-            raise HTTPException(404, "lista destino não encontrada")
+        lst = await get_my_list(session, user, body.target_list_id)
         merge = True
     else:
         meta = guess_list_meta(body.file_name)
         lst = await create_list(
             session,
+            user.id,
             (body.list_name or meta["name"]).strip(),
             body.kind or meta["kind"],
             meta["icon"] if not body.kind or body.kind == meta["kind"] else None,
@@ -90,21 +98,23 @@ async def commit(body: CommitIn, session: AsyncSession = Depends(get_session)) -
     h = file_hash(json.dumps(body.items, sort_keys=True, ensure_ascii=False).encode())
     report = await import_items(session, lst, body.items, merge=merge)
     report.update({"list_id": lst.id, "list": lst.name, "merge": merge, "count": len(body.items)})
-    session.add(ImportRun(file_name=body.file_name, file_hash=h, source="upload", list_id=lst.id, report=report))
+    session.add(ImportRun(owner_id=user.id, file_name=body.file_name, file_hash=h, source=source, list_id=lst.id, report=report))
     await session.commit()
     await link_owned_refs(session)
     job = pipelines.start("resolve", {"list_ids": [lst.id], "added": report.get("added", 0)})
     return {"list_id": lst.id, "report": report, "job": job.to_dict()}
 
 
-@router.post("/import/seed")
+@router.post("/import/seed", dependencies=[Depends(require_admin)])
 async def reseed() -> dict[str, Any]:
     return pipelines.start("seed").to_dict()
 
 
 @router.get("/import/runs")
-async def runs(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
-    rows = list((await session.execute(select(ImportRun).order_by(ImportRun.created_at.desc()).limit(50))).scalars())
+async def runs(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    rows = list((await session.execute(
+        select(ImportRun).where(ImportRun.owner_id == user.id).order_by(ImportRun.created_at.desc()).limit(50)
+    )).scalars())
     return [
         {"id": r.id, "file_name": r.file_name, "source": r.source, "list_id": r.list_id, "report": r.report,
          "created_at": r.created_at.isoformat()}
@@ -119,9 +129,11 @@ def _jsonable(v: Any) -> Any:
 
 
 @router.get("/export")
-async def export(session: AsyncSession = Depends(get_session)) -> Response:
-    lists = list((await session.execute(select(CardList).order_by(CardList.position, CardList.id))).scalars())
-    items = list((await session.execute(select(ListCard).order_by(ListCard.list_id, ListCard.position, ListCard.id))).scalars())
+async def export(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> Response:
+    lists = list((await session.execute(select(CardList).where(CardList.owner_id == user.id).order_by(CardList.position, CardList.id))).scalars())
+    items = list((await session.execute(
+        select(ListCard).where(ListCard.list_id.in_(my_list_ids(user))).order_by(ListCard.list_id, ListCard.position, ListCard.id)
+    )).scalars())
     aliases = list((await session.execute(select(SetAlias).where(SetAlias.source == "user"))).scalars())
     payload = {
         "format": "pokedex-tcg-backup",
@@ -149,26 +161,26 @@ async def export(session: AsyncSession = Depends(get_session)) -> Response:
 
 
 @router.post("/import/backup")
-async def restore(file: UploadFile = File(...), session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def restore(file: UploadFile = File(...), session: AsyncSession = Depends(get_session),
+                  user: User = Depends(current_user)) -> dict[str, Any]:
+    """Substitui as listas do usuário pelas do backup (as dos outros usuários não mudam)."""
     _, data = await _read_json(file)
     if not isinstance(data, dict) or data.get("format") != "pokedex-tcg-backup":
         raise HTTPException(400, "arquivo não é um backup do Pokédex TCG")
     cat_ids = set((await session.execute(select(CatalogCard.id))).scalars())
     img_ids = set((await session.execute(select(Image.id))).scalars())
-    await session.execute(delete(CardList))
+    await session.execute(delete(CardList).where(CardList.owner_id == user.id))
     for a in data.get("aliases", []):
         await session.merge(SetAlias(alias=a["alias"], set_id=a["set_id"], source="user", note=a.get("note")))
     uid_map: dict[int, ListCard] = {}
     pending_refs: list[tuple[ListCard, int]] = []
     n_cards = 0
     for l in data.get("lists", []):
-        lst = CardList(name=l["name"], slug=f"tmp-{len(uid_map)}-{l['position']}-{l['name'][:20]}", kind=l.get("kind", "custom"),
+        lst = CardList(owner_id=user.id, name=l["name"], slug=f"tmp-{len(uid_map)}-{l['position']}-{l['name'][:20]}", kind=l.get("kind", "custom"),
                        icon=l.get("icon"), color=l.get("color"), description=l.get("description"),
                        position=l.get("position", 0), source_file=l.get("source_file"))
         session.add(lst)
         await session.flush()
-        from ..importer import slugify
-
         lst.slug = f"{slugify(lst.name)}-{lst.id}"
         for c in l.get("cards", []):
             fields = {k: c.get(k) for k in EXPORT_FIELDS}

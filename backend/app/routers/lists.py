@@ -7,15 +7,16 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth import current_user, get_my_list
 from ..db import get_session
 from ..images import media_url
 from ..importer import create_list
-from ..models import CardList, CatalogCard, ListCard, Set
+from ..models import CardList, CatalogCard, ListCard, Set, User
 from ..parser import normalize_number
 from ..resolver import enrich_cards
 from ..serialize import Lookup, ref_price, serialize_card, serialize_cards
 
-router = APIRouter(prefix="/api/lists", tags=["lists"])
+router = APIRouter(prefix="/api/lists", tags=["lists"], dependencies=[Depends(current_user)])
 
 Kind = Literal["collection", "wishlist", "priority", "substitution", "custom"]
 
@@ -70,10 +71,11 @@ def list_dict(lst: CardList, stats: dict[str, Any] | None = None) -> dict[str, A
 
 
 @router.get("")
-async def get_lists(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
-    lists = list((await session.execute(select(CardList).order_by(CardList.position, CardList.id))).scalars())
-    items = list((await session.execute(select(ListCard).order_by(ListCard.position))).scalars())
-    lk = await Lookup.build(session, items)
+async def get_lists(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    lists = list((await session.execute(select(CardList).where(CardList.owner_id == user.id).order_by(CardList.position, CardList.id))).scalars())
+    ids = [l.id for l in lists]
+    items = list((await session.execute(select(ListCard).where(ListCard.list_id.in_(ids)).order_by(ListCard.position))).scalars()) if ids else []
+    lk = await Lookup.build(session, items, user.id)
     out = []
     for lst in lists:
         mine = [i for i in items if i.list_id == lst.id]
@@ -105,16 +107,16 @@ async def get_lists(session: AsyncSession = Depends(get_session)) -> list[dict[s
 
 
 @router.post("")
-async def new_list(body: ListIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    lst = await create_list(session, body.name.strip() or "Nova lista", body.kind, body.icon, body.color, body.description)
+async def new_list(body: ListIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    lst = await create_list(session, user.id, body.name.strip() or "Nova lista", body.kind, body.icon, body.color, body.description)
     await session.commit()
     await session.refresh(lst)
     return list_dict(lst, {"count": 0, "have_count": 0})
 
 
 @router.post("/reorder")
-async def reorder_lists(body: ReorderIn, session: AsyncSession = Depends(get_session)) -> dict[str, bool]:
-    lists = {l.id: l for l in (await session.execute(select(CardList))).scalars()}
+async def reorder_lists(body: ReorderIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, bool]:
+    lists = {l.id: l for l in (await session.execute(select(CardList).where(CardList.owner_id == user.id))).scalars()}
     for pos, lid in enumerate(body.ids):
         if lid in lists:
             lists[lid].position = pos
@@ -134,14 +136,13 @@ async def get_list(
     q: str | None = None,
     tag: str | None = None,
     session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
 ) -> dict[str, Any]:
-    lst = await session.get(CardList, list_id)
-    if not lst:
-        raise HTTPException(404, "lista não encontrada")
+    lst = await get_my_list(session, user, list_id)
     items = list(
         (await session.execute(select(ListCard).where(ListCard.list_id == list_id).order_by(ListCard.position, ListCard.id))).scalars()
     )
-    cards = await serialize_cards(session, items)
+    cards = await serialize_cards(session, items, user.id)
 
     def keep(c: dict[str, Any]) -> bool:
         if status == "owned" and not c["in_collection"]:
@@ -171,10 +172,9 @@ async def get_list(
 
 
 @router.patch("/{list_id}")
-async def patch_list(list_id: int, body: ListPatch, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    lst = await session.get(CardList, list_id)
-    if not lst:
-        raise HTTPException(404, "lista não encontrada")
+async def patch_list(list_id: int, body: ListPatch, session: AsyncSession = Depends(get_session),
+                     user: User = Depends(current_user)) -> dict[str, Any]:
+    lst = await get_my_list(session, user, list_id)
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(lst, k, v)
     await session.commit()
@@ -183,14 +183,17 @@ async def patch_list(list_id: int, body: ListPatch, session: AsyncSession = Depe
 
 
 @router.delete("/{list_id}")
-async def delete_list(list_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, bool]:
+async def delete_list(list_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, bool]:
+    await get_my_list(session, user, list_id)
     await session.execute(delete(CardList).where(CardList.id == list_id))
     await session.commit()
     return {"ok": True}
 
 
 @router.post("/{list_id}/reorder")
-async def reorder_cards(list_id: int, body: ReorderIn, session: AsyncSession = Depends(get_session)) -> dict[str, bool]:
+async def reorder_cards(list_id: int, body: ReorderIn, session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_user)) -> dict[str, bool]:
+    await get_my_list(session, user, list_id)
     items = {i.id: i for i in (await session.execute(select(ListCard).where(ListCard.list_id == list_id))).scalars()}
     pos = 0
     for cid in body.ids:
@@ -241,10 +244,9 @@ async def add_catalog_card(
 
 
 @router.post("/{list_id}/cards")
-async def add_card(list_id: int, body: AddCardIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    lst = await session.get(CardList, list_id)
-    if not lst:
-        raise HTTPException(404, "lista não encontrada")
+async def add_card(list_id: int, body: AddCardIn, session: AsyncSession = Depends(get_session),
+                   user: User = Depends(current_user)) -> dict[str, Any]:
+    lst = await get_my_list(session, user, list_id)
     if body.card_cache_id:
         cat = await session.get(CatalogCard, body.card_cache_id)
         if not cat:
@@ -257,7 +259,7 @@ async def add_card(list_id: int, body: AddCardIn, session: AsyncSession = Depend
             except Exception:  # noqa: BLE001 — offline: imagem vem depois
                 pass
         await session.refresh(item)
-        return await serialize_card(session, item)
+        return await serialize_card(session, item, user.id)
     if not body.display_name:
         raise HTTPException(422, "informe card_cache_id ou display_name")
     max_pos = (await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == lst.id))).scalar_one()
@@ -283,12 +285,13 @@ async def add_card(list_id: int, body: AddCardIn, session: AsyncSession = Depend
     session.add(item)
     await session.commit()
     await session.refresh(item)
-    return await serialize_card(session, item)
+    return await serialize_card(session, item, user.id)
 
 
 @router.get("/{list_id}/images/missing")
-async def missing_images(list_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, int]:
+async def missing_images(list_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, int]:
+    await get_my_list(session, user, list_id)
     items = list((await session.execute(select(ListCard).where(ListCard.list_id == list_id))).scalars())
-    lk = await Lookup.build(session, items)
+    lk = await Lookup.build(session, items, user.id)
     return {"missing": sum(1 for i in items if lk.image_of(i)[0] is None)}
 

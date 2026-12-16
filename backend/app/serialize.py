@@ -66,10 +66,11 @@ class Lookup:
         self.refs: dict[int, ListCard] = {}
 
     @classmethod
-    async def build(cls, session: AsyncSession, items: list[ListCard]) -> Lookup:
+    async def build(cls, session: AsyncSession, items: list[ListCard], owner_id: int) -> Lookup:
+        """`items` são todos do mesmo dono; "Tenho" vem só das coleções dele."""
         lk = cls()
         lk.sets = {s.id: s for s in (await session.execute(select(Set))).scalars()}
-        lk.lists = {l.id: l for l in (await session.execute(select(CardList))).scalars()}
+        lk.lists = {l.id: l for l in (await session.execute(select(CardList).where(CardList.owner_id == owner_id))).scalars()}
         ref_ids = {i.owned_ref_id for i in items if i.owned_ref_id}
         if ref_ids:
             lk.refs = {r.id: r for r in (await session.execute(select(ListCard).where(ListCard.id.in_(ref_ids)))).scalars()}
@@ -189,10 +190,10 @@ class Lookup:
         }
 
 
-async def serialize_cards(session: AsyncSession, items: list[ListCard]) -> list[dict[str, Any]]:
-    lk = await Lookup.build(session, items)
+async def serialize_cards(session: AsyncSession, items: list[ListCard], owner_id: int) -> list[dict[str, Any]]:
+    lk = await Lookup.build(session, items, owner_id)
     return [lk.card(i) for i in items]
 
 
-async def serialize_card(session: AsyncSession, item: ListCard) -> dict[str, Any]:
-    return (await serialize_cards(session, [item]))[0]
+async def serialize_card(session: AsyncSession, item: ListCard, owner_id: int) -> dict[str, Any]:
+    return (await serialize_cards(session, [item], owner_id))[0]
