@@ -26,6 +26,38 @@ class AliasIn(BaseModel):
     note: str | None = None
 
 
+async def catalog_results(session: AsyncSession, rows: Any) -> list[dict[str, Any]]:
+    """Cartas do catálogo no formato da busca (com a melhor imagem disponível)."""
+    img_ids = {c.image_id for c, _ in rows if c.image_id}
+    images = {i.id: i for i in (await session.execute(select(Image).where(Image.id.in_(img_ids)))).scalars()} if img_ids else {}
+    results = []
+    for c, s in rows:
+        remote = c.image_base_pt or c.image_base_en
+        results.append(
+            {
+                "id": c.id,
+                "name": c.name_pt or c.name_en,
+                "name_en": c.name_en,
+                "name_pt": c.name_pt,
+                "set_id": c.set_id,
+                "set_name": s.name_pt or s.name_en,
+                "set_code": display_code(s),
+                "lang": s.lang,
+                "name_local": c.name_local,
+                "series": s.series_name,
+                "release_date": s.release_date,
+                "local_id": c.local_id,
+                "printed_total": s.printed_total,
+                "rarity": c.rarity,
+                "dex_ids": c.dex_ids,
+                "image": media_url(images.get(c.image_id or "")) or thumb_url(c, s),
+                "image_local": bool(c.image_id and c.image_id in images),
+                "has_remote_image": bool(remote) or bool(thumb_url(c, s)),
+            }
+        )
+    return results
+
+
 @router.get("/catalog/search")
 async def search_catalog(
     q: str | None = None,
@@ -76,34 +108,7 @@ async def search_catalog(
         )
         .limit(min(max(limit, 1), 200))
     )
-    rows = (await session.execute(stmt)).all()
-    img_ids = {c.image_id for c, _ in rows if c.image_id}
-    images = {i.id: i for i in (await session.execute(select(Image).where(Image.id.in_(img_ids)))).scalars()} if img_ids else {}
-    results = []
-    for c, s in rows:
-        remote = c.image_base_pt or c.image_base_en
-        results.append(
-            {
-                "id": c.id,
-                "name": c.name_pt or c.name_en,
-                "name_en": c.name_en,
-                "name_pt": c.name_pt,
-                "set_id": c.set_id,
-                "set_name": s.name_pt or s.name_en,
-                "set_code": display_code(s),
-                "lang": s.lang,
-                "name_local": c.name_local,
-                "series": s.series_name,
-                "release_date": s.release_date,
-                "local_id": c.local_id,
-                "printed_total": s.printed_total,
-                "rarity": c.rarity,
-                "dex_ids": c.dex_ids,
-                "image": media_url(images.get(c.image_id or "")) or thumb_url(c, s),
-                "image_local": bool(c.image_id and c.image_id in images),
-                "has_remote_image": bool(remote) or bool(thumb_url(c, s)),
-            }
-        )
+    results = await catalog_results(session, (await session.execute(stmt)).all())
     return {"results": results, "total": len(results)}
 
 

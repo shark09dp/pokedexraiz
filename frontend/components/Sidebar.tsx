@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Database, Inbox, LayoutGrid, LogOut, Moon, Plus, Printer, Search, Shield, Sun, UserRound } from "lucide-react";
+import { Database, Inbox, LayoutGrid, LogOut, Moon, Plus, Printer, Search, Shield, Sparkles, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -16,6 +16,7 @@ import { useToast } from "./Toast";
 const NAV = [
   { href: "/lists", label: "Minhas Listas", icon: LayoutGrid },
   { href: "/explore", label: "Explorador", icon: Search },
+  { href: "/build", label: "Montar com IA", icon: Sparkles },
   { href: "/pending", label: "Pendências", icon: Inbox },
   { href: "/print", label: "Estúdio de Impressão", icon: Printer },
   { href: "/data", label: "Importar & Dados", icon: Database },
@@ -95,9 +96,7 @@ export function Sidebar() {
               <Icon className="h-4 w-4" />
               {label}
               {href === "/pending" && pending > 0 && (
-                <span className="ml-auto rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                  {pending}
-                </span>
+                <span className="ml-auto rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">{pending}</span>
               )}
             </Link>
           );

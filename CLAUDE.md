@@ -23,7 +23,7 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 ### Mapa
 ```
 backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, routers/}
-backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10)
+backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11)
 backend/alembic/versions/   migrações
 backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
 frontend/{app/, components/, lib/}
@@ -95,7 +95,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 | F8 | Coleção × Desejos (coleções Principal, Retrô, Iniciais Kanto; detalhe por cópia; "Comprei") | **Concluída** (2026-12-15) |
 | F9 | Base da IA: provedores (Gemini agora, Claude opcional), configuração do administrador, registro de uso, limites | **Concluída** (2026-12-15) |
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
-| F11 | Montar lista por prompt, completar coleção, pendências por IA | Pendente |
+| F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | Pendente |
 
 ## 6. Pontos em aberto
