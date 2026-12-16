@@ -103,7 +103,8 @@ async def _google_tools(resolved: Resolved, system: str, history: list[Any], too
     reply.raw_assistant = content
     for i, part in enumerate(content.parts or []):
         if part.function_call:
-            reply.tool_calls.append({"id": f"call-{i}", "name": part.function_call.name, "input": dict(part.function_call.args or {})})
+            call = part.function_call
+            reply.tool_calls.append({"id": call.id or f"call-{i}", "name": call.name, "input": dict(call.args or {}), "native_id": call.id})
         elif part.text and not part.thought:
             reply.text += part.text
     return reply
@@ -155,7 +156,7 @@ async def _anthropic_tools(resolved: Resolved, system: str, history: list[Any], 
     try:
         response = await client.messages.create(
             model=resolved.model, max_tokens=16000, system=system, messages=history,
-            tools=[{**t, "strict": True} for t in tools], output_config={"effort": "low"},
+            tools=tools, output_config={"effort": "low"},
         )
     except (anthropic.APIStatusError, anthropic.APIConnectionError) as error:
         raise _claude_error(error, resolved.model) from None
@@ -170,6 +171,32 @@ async def _anthropic_tools(resolved: Resolved, system: str, history: list[Any], 
         elif block.type == "text":
             reply.text += block.text
     return reply
+
+
+# ---------- histórico do assistente ----------
+
+
+def start_history(provider: str, turns: list[tuple[str, str]]) -> list[Any]:
+    """Conversa (papel, texto) no formato do provedor. Papéis: "user" e "assistant"."""
+    if provider == "google":
+        return [types.Content(role="model" if role == "assistant" else "user", parts=[types.Part.from_text(text=text)]) for role, text in turns]
+    return [{"role": role, "content": text} for role, text in turns]
+
+
+def add_tool_results(provider: str, history: list[Any], reply: Reply, results: list[dict[str, Any]]) -> None:
+    """Acrescenta a rodada do modelo e as respostas das ferramentas (na mesma ordem dos pedidos)."""
+    if provider == "google":
+        history.append(reply.raw_assistant)
+        history.append(types.Content(role="user", parts=[
+            types.Part.from_function_response(name=call["name"], response={"result": result}, id=call.get("native_id"))
+            for call, result in zip(reply.tool_calls, results)
+        ]))
+        return
+    history.append({"role": "assistant", "content": reply.raw_assistant})
+    history.append({"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call["id"], "content": json.dumps(result, ensure_ascii=False, default=str)}
+        for call, result in zip(reply.tool_calls, results)
+    ]})
 
 
 # ---------- entrada única ----------

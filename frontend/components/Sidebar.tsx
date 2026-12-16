@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Database, Inbox, LayoutGrid, LogOut, Moon, Plus, Printer, Search, Shield, Sparkles, Sun, UserRound } from "lucide-react";
+import { Database, Inbox, LayoutGrid, LogOut, MessageCircle, Moon, Plus, Printer, Search, Shield, Sparkles, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -17,6 +17,7 @@ const NAV = [
   { href: "/lists", label: "Minhas Listas", icon: LayoutGrid },
   { href: "/explore", label: "Explorador", icon: Search },
   { href: "/build", label: "Montar com IA", icon: Sparkles },
+  { href: "/assistant", label: "Assistente", icon: MessageCircle },
   { href: "/pending", label: "Pendências", icon: Inbox },
   { href: "/print", label: "Estúdio de Impressão", icon: Printer },
   { href: "/data", label: "Importar & Dados", icon: Database },
