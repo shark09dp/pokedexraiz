@@ -62,6 +62,7 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 | **Assistente** | Pergunte sobre suas listas e o catálogo ("quais Charizard eu tenho?", "quanto falta na lista X?"). Ele consulta com ferramentas e, para adicionar cartas ou criar listas, **propõe**: nada muda até você clicar em Confirmar |
 | **Explorador** | Busca no catálogo local (nome, `#106`, `094/202`, coleção) e "Adicionar à lista" |
 | **Estúdio de Impressão** | A4 com 4/6/8/9/12/16 cartas. O 3×3 sai no **tamanho real 63×88 mm**. Espaçamento, margem, marcas de corte, linha tracejada, rodapé e presets. Ctrl+P ou **PDF** (ReportLab) |
+| **Estúdio de Impressão → Fotos** | Abra uma pasta do computador (ou arraste) e imprima qualquer foto em A4 ou gere PDF em 300 dpi. 15 estilos prontos: ímã de geladeira (5×5 e 5×7), Polaroid, Instax Mini, Retrô anos 70, P&B clássico, Lomo, 10×15, 3×4, Carta TCG, adesivo redondo, cabine de fotos, cartão-postal, marcador de página e folha de contato. Efeitos (P&B, sépia, vintage, anos 70, lomo...), granulado, vinheta, moldura, legenda manuscrita, enquadramento por arrasto, zoom, giro, cópias e "meus estilos". Aceita JPG, PNG, WEBP e HEIC |
 | **Importar & Dados** | Importar JSON com preview; **Importar com IA**: cole uma lista em qualquer formato ou envie planilha (CSV/XLSX), print, foto ou PDF, e confira o resultado antes de importar; baixar imagens, backup e restauração das suas listas. O administrador também reimporta a pasta seed e sincroniza catálogo e preços |
 | **Minha conta** | Trocar a senha (encerra as outras sessões) e sair |
 | **Admin** | Só administradores: criar usuários (senha provisória exibida uma vez), mudar papel, desativar, gerar nova senha provisória, encerrar sessões e excluir contas. O último administrador ativo não pode ser rebaixado nem removido. Aba **IA**: chaves (Gemini/Claude), provedor e modelo por recurso, limite diário, pausa geral. Aba **Uso**: chamadas, erros e tokens por usuário, recurso e modelo |
@@ -77,6 +78,7 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 - **"Comprei"** (no painel de uma carta de desejos) registra a compra: uma cópia nova entra na coleção ligada (ou na que você escolher) com preço, data, local, estado e idioma, e o desejo fica como conquistado. Marcar "Tenho" sem detalhes continua funcionando como antes.
 - **Imagens:** primeiro TCGdex PT (`high.png`), depois TCGdex EN/JA, depois PokemonTCG Data (`_hires.png`) e por fim Limitless TCG (promos MEP/SVP e coleções japonesas); se nada existir, você envia a imagem.
 - **Cartas japonesas:** o catálogo japonês do TCGdex entra com ids `ja-<coleção>-<número>` (ex.: `ja-M6a-114`) e nomes traduzidos para inglês pela tabela de espécies da PokeAPI. Ele só é usado na identificação automática de cartas marcadas como japonesas ("japonesa", "jp" ou um apelido terminado em `-ja`); no seletor de arte e no Explorador aparecem com o selo JP.
+- **Fotos do estúdio** ficam em `data/photo-sessions/`, separadas por usuário, e são apagadas sozinhas em 24 horas (ou ao fechar a sessão). Não entram no banco nem no backup.
 - **Preços online** ficam em EUR/USD, sem conversão. Os seus preços em R$ nunca são sobrescritos.
 - **Segurança da identificação:** se o `dexId` oficial da carta não bater com o `#NNN` do seu nome, a carta volta para Pendências em vez de ficar errada.
 - **Reimportar** um JSON alterado só *acrescenta* as cartas novas; suas edições continuam como estão.
@@ -92,10 +94,11 @@ scripts/             atualização automática do develop (Windows)
 .github/workflows/   CI, imagens (GHCR) e deploy de produção
 backend/app/         parser.py (formato do nome) · catalog.py (sincronização + apelidos de coleção)
                      resolver.py (carta → catálogo → imagem) · printing.py (layout A4 + PDF)
+                     photos.py + photo_sessions.py (estúdio de fotos: estilos, efeitos, PDF, sessões de 24 h)
                      ai/ (provedores, configuração, prompts, chamada única) · routers/ (API REST) · alembic/ (migrações)
 backend/tests/       testes do parser, incluindo todos os nomes reais de data/seed (pulado no CI, onde a pasta não existe)
 frontend/            app/ (telas) · components/ · lib/
-data/                fora do git: seed/ (seus JSONs) · images/ (cache sha256 + print/) · backups/ · logs/
+data/                fora do git: seed/ (seus JSONs) · images/ (cache sha256 + print/) · photo-sessions/ (fotos do estúdio, 24 h) · backups/ · logs/
 ```
 
 Testes: `docker compose run --rm -v ./backend/tests:/app/tests -v ./data/seed:/seed:ro backend sh -c "pip install -q pytest && pytest -q tests"` · Lint: `cd backend && ruff check .`

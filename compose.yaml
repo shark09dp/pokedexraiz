@@ -40,6 +40,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - ./data/images:/data/images
+      # Estúdio de fotos: fotos enviadas, apagadas sozinhas em 24 horas
+      - ./data/photo-sessions:/data/photo-sessions
       # JSONs pessoais de carga inicial (fora do git). Só os *.json do nível raiz da pasta são lidos.
       - ${SEED_DIR:-./data/seed}:/seed:ro
     depends_on:

@@ -63,10 +63,12 @@
   .seg {
     @apply inline-flex rounded-lg border border-zinc-200 bg-zinc-100/60 p-0.5 dark:border-zinc-800 dark:bg-zinc-900;
   }
-  .seg > button {
+  .seg > button,
+  .seg > a {
     @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium text-zinc-500 transition hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100;
   }
-  .seg > button[data-active="true"] {
+  .seg > button[data-active="true"],
+  .seg > a[data-active="true"] {
     @apply bg-white text-zinc-900 shadow-sm dark:bg-zinc-700 dark:text-white;
   }
   .card-frame {

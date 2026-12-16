@@ -22,7 +22,7 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 
 ### Mapa
 ```
-backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, routers/}
+backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_sessions.py, fonts/, routers/}
 backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11), assistant.py (F12: ferramentas de leitura + propostas)
 backend/alembic/versions/   migrações
 backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
@@ -31,7 +31,7 @@ compose.yaml + compose.override.yaml (develop) + compose.prod.yaml (produção)
 deploy/                     Caddyfile, backup.sh
 scripts/                    update-develop.ps1, register-auto-update.ps1
 .github/workflows/          ci.yml, images.yml, deploy-production.yml
-data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backups/, logs/
+data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-sessions/ (fotos do estúdio, apagadas em 24 h), backups/, logs/
 ```
 
 ---
@@ -70,6 +70,9 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 ### Coleções (F8)
 - Numa lista `kind=collection`, cada linha de `cards` é uma cópia física (detalhes nas colunas da cópia). Listas que não são coleção podem ter `collection_id`; o "Tenho" delas conta só essa coleção (sem ela, todas). `serialize.Lookup.copies` é o ponto único dessa regra.
 
+### Estúdio de fotos (F13)
+- Cada peça é desenhada inteira por `photos.render_piece`: a prévia (resolução baixa) e o PDF (300 dpi) usam a mesma função. Fotos enviadas são pessoais: só em `data/photo-sessions/<dono>/<sessão>`, apagadas em 24 h, nunca no banco nem no backup. A fonte Caveat (OFL) fica em `backend/app/fonts/`.
+
 ### Frontend
 15. A API é chamada só por `lib/api.ts`, via `/api` (mesma origem, pelo proxy).
 16. Telas e textos em pt-BR; cartões, chips e botões das classes de `app/globals.css`.
@@ -97,6 +100,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
+| F13 | Estúdio de fotos: abrir pasta, 15 estilos (ímã, Polaroid, retrô...), efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto
 - Git: `github.com/shark09dp/pokedexraiz` (**público**), ramos `main` e `develop`.
