@@ -28,6 +28,11 @@ services:
       APP_ENV: ${APP_ENV:-development}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost}
       SECRET_KEY: ${SECRET_KEY:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SETUP_CODE: ${SETUP_CODE:-}
+      SESSION_HOURS: ${SESSION_HOURS:-72}
+      # A API só é alcançada pelo Caddy (e por 127.0.0.1 em develop): o IP real vem do X-Forwarded-For.
+      TRUST_PROXY: "true"
       DATABASE_URL: postgresql+asyncpg://pokedex:${POSTGRES_PASSWORD:-pokedex}@db:5432/pokedex
       IMAGES_DIR: /data/images
       SEED_DIR: /seed

@@ -22,9 +22,9 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 
 ### Mapa
 ```
-backend/app/{main.py, config.py, models.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, routers/}
+backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, routers/}
 backend/alembic/versions/   migrações
-backend/tests/              pytest
+backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
 frontend/{app/, components/, lib/}
 compose.yaml + compose.override.yaml (develop) + compose.prod.yaml (produção)
 deploy/                     Caddyfile, backup.sh
@@ -56,7 +56,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 ### Usuários (F7+, padrão SmartPost)
 6. Sem cadastro aberto: o primeiro acesso cria o administrador (em produção exige `SETUP_CODE`); os demais são criados pelo administrador com senha provisória de troca obrigatória.
 7. Sessão em cookie httpOnly `SameSite=Strict` (JWT HS256 com marca da senha e `token_version`); `Secure` em produção. Desativar, trocar papel ou redefinir senha derruba as sessões. Limite de 5 tentativas de login por 15 min.
-8. A autorização é do servidor (`current_user`, `require_admin`); esconder menu não protege. Todo dado de usuário filtrado pelo dono; recurso alheio responde 404. O último administrador não pode ser removido nem rebaixado.
+8. A autorização é do servidor (`current_user`, `require_admin` em `auth.py`); esconder menu não protege. Todo dado de usuário filtrado pelo dono (`owner_id` em listas, presets e importações; cartas pelo dono da lista, com `get_my_list`/`get_my_card`/`my_list_ids`); recurso alheio responde 404. Catálogo, apelidos de coleção e cache de imagens são compartilhados. O último administrador não pode ser removido nem rebaixado.
 9. Produção (`APP_ENV=production`) recusa subir sem `COOKIE_SECURE`, `SECRET_KEY` forte e `SETUP_CODE`.
 
 ### IA (F9+, padrão SmartPost generalizado para vários provedores)
@@ -86,8 +86,8 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 |---|---|---|
 | F0–F6 | Docker, parser, catálogo e imagens, gestão, impressão A4, acabamento | **Concluída** (2026-12-15) |
 | — | Progresso de importação, catálogo japonês, Limitless, correções de listas | **Concluída** (2026-12-15) |
-| E0 | Esteira: compose dev/prod, Caddy, backup, CI, imagens GHCR, atualização automática do develop | Em andamento (2026-12-15) |
-| F7 | Usuários, login, papéis, Admin; abre a rede local | Pendente |
+| E0 | Esteira: compose dev/prod, Caddy, backup, CI, imagens GHCR, atualização automática do develop | **Concluída** no develop (2026-12-15); deploy de produção aguarda o servidor |
+| F7 | Usuários, login, papéis, Admin; abre a rede local | **Concluída** (2026-12-15) |
 | F8 | Coleção × Desejos (coleções Principal, Retrô, Iniciais Kanto; detalhe por cópia; "Comprei") | Pendente |
 | F9 | Base da IA: provedores (Gemini agora, Claude opcional), configuração do administrador, registro de uso, limites | Pendente |
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | Pendente |

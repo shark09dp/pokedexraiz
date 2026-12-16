@@ -20,6 +20,25 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
 
+class User(Base):
+    """Conta de acesso. Não há cadastro aberto: o primeiro acesso cria o administrador."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(10), default="user", server_default="user")  # admin|user
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Senha provisória: até trocar, a pessoa só consegue trocar a senha.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Sobe para encerrar todas as sessões abertas.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Set(Base):
     """Coleção oficial (id canônico = id do TCGdex)."""
 
@@ -94,6 +113,8 @@ class CardList(Base):
     __tablename__ = "card_lists"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Vazio só antes do primeiro acesso (seed); o administrador criado no primeiro acesso assume.
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(140), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
@@ -168,6 +189,7 @@ class PrintPreset(Base):
     __tablename__ = "print_presets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -177,6 +199,7 @@ class ImportRun(Base):
     __tablename__ = "import_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     file_name: Mapped[str] = mapped_column(String(200))
     file_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     source: Mapped[str] = mapped_column(String(20), default="upload")  # seed|upload|backup

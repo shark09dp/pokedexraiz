@@ -1,14 +1,15 @@
 "use client";
 
 import clsx from "clsx";
-import { Database, Inbox, LayoutGrid, Moon, Plus, Printer, Search, Sun } from "lucide-react";
+import { Database, Inbox, LayoutGrid, LogOut, Moon, Plus, Printer, Search, Shield, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import useSWR from "swr";
-import { api } from "@/lib/api";
+import useSWR, { useSWRConfig } from "swr";
+import { api, logout } from "@/lib/api";
 import { COLOR_DOT } from "@/lib/format";
 import type { ListSummary, Stats } from "@/lib/types";
+import { useSession } from "./AuthGate";
 import { JobsIndicator } from "./JobsIndicator";
 import { useToast } from "./Toast";
 
@@ -19,11 +20,14 @@ const NAV = [
   { href: "/print", label: "Estúdio de Impressão", icon: Printer },
   { href: "/data", label: "Importar & Dados", icon: Database },
 ];
+const ADMIN_NAV = [{ href: "/admin", label: "Admin", icon: Shield }];
 
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
+  const { me } = useSession();
+  const { mutate: globalMutate } = useSWRConfig();
   const { data: lists, mutate } = useSWR<ListSummary[]>("/api/lists");
   const { data: stats } = useSWR<Stats>("/api/stats", { refreshInterval: 15000 });
   const pending = stats ? (stats.resolution.ambiguous ?? 0) + (stats.resolution.not_found ?? 0) + (stats.resolution.pending ?? 0) : 0;
@@ -75,7 +79,7 @@ export function Sidebar() {
       </button>
 
       <nav className="space-y-0.5 px-2">
-        {NAV.map(({ href, label, icon: Icon }) => {
+        {[...NAV, ...(me.role === "admin" ? ADMIN_NAV : [])].map(({ href, label, icon: Icon }) => {
           const active = pathname === href || (href !== "/lists" && pathname.startsWith(href));
           return (
             <Link
@@ -133,12 +137,20 @@ export function Sidebar() {
 
       <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
         <JobsIndicator />
-        <div className="mt-2 flex items-center justify-between">
-          <span className="text-[11px] text-zinc-400">
-            {stats ? `${stats.images} imagens em cache` : ""}
-          </span>
+        <div className="mt-2 flex items-center gap-1">
+          <Link
+            href="/account"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-[12.5px] text-zinc-600 hover:bg-zinc-100/70 dark:text-zinc-300 dark:hover:bg-zinc-800/60"
+            title={`${me.email} · ${stats ? `${stats.images} imagens em cache` : ""}`}
+          >
+            <UserRound className="h-4 w-4 shrink-0" />
+            <span className="truncate">{me.name}</span>
+          </Link>
           <button onClick={toggleTheme} className="btn btn-ghost btn-icon" title="Alternar tema">
             {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button onClick={() => logout(globalMutate)} className="btn btn-ghost btn-icon" title="Sair">
+            <LogOut className="h-4 w-4" />
           </button>
         </div>
       </div>

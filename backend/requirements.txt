@@ -5,8 +5,12 @@ asyncpg>=0.30
 alembic>=1.14
 pydantic>=2.9
 pydantic-settings>=2.6
+email-validator>=2.2
 httpx>=0.28
 reportlab>=4.2
 pillow>=11
 python-multipart>=0.0.18
 rapidfuzz>=3.10
+# Usuários (F7): senha e sessão
+bcrypt>=4.2
+PyJWT>=2.9

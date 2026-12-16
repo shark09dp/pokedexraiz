@@ -20,7 +20,9 @@ Na primeira subida o backend, sozinho:
 
 O andamento aparece no rodapé do menu lateral. Depois disso, listas, fichário, tabela e impressão funcionam offline.
 
-Configuração por `.env` (veja `.env.example`): `BIND_ADDR` (127.0.0.1 = só este PC; 0.0.0.0 = rede local), `HTTP_PORT` (80), `APP_PORT` (3010), `BACKEND_PORT` (8010), `SEED_DIR` (`./data/seed`), `IMAGE_TAG`.
+**Primeiro acesso:** a tela de login pede nome, e-mail e senha e cria a conta de **administrador**, que fica com as listas que já estavam no sistema. Não há cadastro aberto: os demais usuários são criados pelo administrador em **Admin**, com uma senha provisória que a pessoa troca no primeiro login. Cada usuário vê só as próprias listas; o catálogo e o cache de imagens são compartilhados. Em produção, o primeiro acesso exige o `SETUP_CODE` do `.env`.
+
+Configuração por `.env` (veja `.env.example`): `BIND_ADDR` (127.0.0.1 = só este PC; 0.0.0.0 = rede local), `HTTP_PORT` (80), `APP_PORT` (3010), `BACKEND_PORT` (8010), `SEED_DIR` (`./data/seed`), `IMAGE_TAG`, `SECRET_KEY` (assina as sessões), `SETUP_CODE`, `COOKIE_SECURE` e `SESSION_HOURS`.
 
 ## Ambientes e deploy
 
@@ -58,7 +60,9 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 | **Pendências** | Cartas que o sistema não identificou sozinho, com sugestões numeradas (`1`–`6`, `Enter`), mapeamento de setIds desconhecidos e "Marcar conferida" |
 | **Explorador** | Busca no catálogo local (nome, `#106`, `094/202`, coleção) e "Adicionar à lista" |
 | **Estúdio de Impressão** | A4 com 4/6/8/9/12/16 cartas. O 3×3 sai no **tamanho real 63×88 mm**. Espaçamento, margem, marcas de corte, linha tracejada, rodapé e presets. Ctrl+P ou **PDF** (ReportLab) |
-| **Importar & Dados** | Importar JSON com preview, reimportar a pasta seed, sincronizar catálogo, imagens e preços, backup e restauração |
+| **Importar & Dados** | Importar JSON com preview, baixar imagens, backup e restauração das suas listas. O administrador também reimporta a pasta seed e sincroniza catálogo e preços |
+| **Minha conta** | Trocar a senha (encerra as outras sessões) e sair |
+| **Admin** | Só administradores: criar usuários (senha provisória exibida uma vez), mudar papel, desativar, gerar nova senha provisória, encerrar sessões e excluir contas. O último administrador ativo não pode ser rebaixado nem removido |
 
 `Ctrl+K` abre a paleta de comandos (navegação e busca em todas as listas).
 
@@ -89,5 +93,7 @@ data/                fora do git: seed/ (seus JSONs) · images/ (cache sha256 + 
 ```
 
 Testes: `docker compose run --rm -v ./backend/tests:/app/tests -v ./data/seed:/seed:ro backend sh -c "pip install -q pytest && pytest -q tests"` · Lint: `cd backend && ruff check .`
+
+Os testes de API usam um banco próprio, `pokedex_test`, recriado a cada execução no mesmo PostgreSQL: os dados reais não são tocados. Sem PostgreSQL acessível, eles são pulados.
 
 Mapeamento de setIds: os apelidos especiais (`sittg`, `czgg`, `artg`, `lortg`, `tr`, `ex1`, `g1`…) estão em `backend/app/catalog.py` (`SEED_ALIASES`). Os outros resolvem automaticamente pelo código oficial da coleção. Você também pode mapear pela tela **Pendências**.

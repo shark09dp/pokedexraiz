@@ -68,9 +68,7 @@ export function CardDrawer({ card, onClose, onPrev, onNext, onUpdate, onToggleOw
     const fd = new FormData();
     fd.append("file", file);
     try {
-      const r = await fetch(`/api/cards/${card.id}/image`, { method: "POST", body: fd });
-      if (!r.ok) throw new Error((await r.json()).detail ?? r.statusText);
-      onReplace(await r.json());
+      onReplace(await api<Card>(`/api/cards/${card.id}/image`, { method: "POST", body: fd }));
       toast("Imagem personalizada salva");
     } catch (e) {
       toast((e as Error).message, "error");
@@ -81,9 +79,7 @@ export function CardDrawer({ card, onClose, onPrev, onNext, onUpdate, onToggleOw
     const fd = new FormData();
     fd.append("url", urlInput.trim());
     try {
-      const r = await fetch(`/api/cards/${card.id}/image`, { method: "POST", body: fd });
-      if (!r.ok) throw new Error((await r.json()).detail ?? r.statusText);
-      onReplace(await r.json());
+      onReplace(await api<Card>(`/api/cards/${card.id}/image`, { method: "POST", body: fd }));
       setUrlInput("");
       setShowUrl(false);
       toast("Imagem baixada e salva no cache");

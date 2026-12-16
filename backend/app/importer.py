@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import settings
-from .models import CardList, ImportRun, ListCard
+from .models import CardList, ImportRun, ListCard, User
 from .parser import extract_items, item_fields, normalize_text, parse_name, parse_owned_hint
 from .resolver import ResolveContext
 
@@ -144,8 +144,9 @@ def preview_items(raw_items: list[dict[str, Any]], ctx: ResolveContext | None) -
     return {"summary": summary, "items": rows}
 
 
-async def next_list_position(session: AsyncSession) -> int:
-    return int((await session.execute(select(func.coalesce(func.max(CardList.position), -1)))).scalar_one()) + 1
+async def next_list_position(session: AsyncSession, owner_id: int | None) -> int:
+    stmt = select(func.coalesce(func.max(CardList.position), -1)).where(CardList.owner_id.is_(owner_id) if owner_id is None else CardList.owner_id == owner_id)
+    return int((await session.execute(stmt)).scalar_one()) + 1
 
 
 async def unique_slug(session: AsyncSession, name: str) -> str:
@@ -159,6 +160,7 @@ async def unique_slug(session: AsyncSession, name: str) -> str:
 
 async def create_list(
     session: AsyncSession,
+    owner_id: int | None,
     name: str,
     kind: str = "custom",
     icon: str | None = None,
@@ -169,13 +171,14 @@ async def create_list(
 ) -> CardList:
     d_icon, d_color = KIND_DEFAULTS.get(kind, KIND_DEFAULTS["custom"])
     lst = CardList(
+        owner_id=owner_id,
         name=name,
         slug=await unique_slug(session, name),
         kind=kind,
         icon=icon or d_icon,
         color=color or d_color,
         description=description,
-        position=await next_list_position(session),
+        position=await next_list_position(session, owner_id),
         source_file=source_file,
         source_hash=source_hash,
     )
@@ -206,11 +209,17 @@ async def import_items(
     return {"added": added, "unchanged": unchanged, "not_in_file": missing}
 
 
+async def seed_owner(session: AsyncSession) -> int | None:
+    """O seed é do primeiro administrador; antes do primeiro acesso fica sem dono (o primeiro acesso assume)."""
+    return await session.scalar(select(User.id).where(User.role == "admin").order_by(User.id).limit(1))
+
+
 async def seed_from_dir(session: AsyncSession, seed_dir: str | None = None) -> list[dict[str, Any]]:
     directory = Path(seed_dir or settings.seed_dir)
     reports: list[dict[str, Any]] = []
     if not directory.is_dir():
         return reports
+    owner_id = await seed_owner(session)
     for path in sorted(directory.glob("*.json")):
         data = path.read_bytes()
         h = file_hash(data)
@@ -222,39 +231,39 @@ async def seed_from_dir(session: AsyncSession, seed_dir: str | None = None) -> l
         except Exception as e:  # noqa: BLE001
             reports.append({"file": path.name, "error": str(e)})
             continue
-        lst = (await session.execute(select(CardList).where(CardList.source_file == path.name))).scalars().first()
+        owner_filter = CardList.owner_id.is_(None) if owner_id is None else CardList.owner_id == owner_id
+        lst = (await session.execute(select(CardList).where(CardList.source_file == path.name, owner_filter))).scalars().first()
         merge = lst is not None
         if lst is None:
             meta = guess_list_meta(path.name)
-            lst = await create_list(session, meta["name"], meta["kind"], meta["icon"], meta["color"],
+            lst = await create_list(session, owner_id, meta["name"], meta["kind"], meta["icon"], meta["color"],
                                     source_file=path.name, source_hash=h)
         else:
             lst.source_hash = h
         rep = await import_items(session, lst, raw_items, merge=merge)
         rep.update({"file": path.name, "list_id": lst.id, "list": lst.name, "merge": merge, "count": len(raw_items)})
-        session.add(ImportRun(file_name=path.name, file_hash=h, source="seed", list_id=lst.id, report=rep))
+        session.add(ImportRun(owner_id=owner_id, file_name=path.name, file_hash=h, source="seed", list_id=lst.id, report=rep))
         reports.append(rep)
     await session.commit()
     return reports
 
 
 async def link_owned_refs(session: AsyncSession) -> int:
-    """'[tenho hoje: Bulbasaur IR 133/132]' -> aponta para a carta na lista de coleção."""
-    coll_items = list(
-        (await session.execute(
-            select(ListCard).join(CardList, CardList.id == ListCard.list_id).where(CardList.kind == "collection")
-        )).scalars()
-    )
-    by_dex: dict[int, list[ListCard]] = {}
-    for c in coll_items:
+    """'[tenho hoje: Bulbasaur IR 133/132]' -> aponta para a carta nas coleções do mesmo dono."""
+    coll_items = (await session.execute(
+        select(ListCard, CardList.owner_id).join(CardList, CardList.id == ListCard.list_id).where(CardList.kind == "collection")
+    )).all()
+    by_dex: dict[tuple[int | None, int], list[ListCard]] = {}
+    for c, owner in coll_items:
         if c.pokedex_number:
-            by_dex.setdefault(c.pokedex_number, []).append(c)
-    todo = list(
-        (await session.execute(select(ListCard).where(ListCard.owned_hint.is_not(None), ListCard.owned_ref_id.is_(None)))).scalars()
-    )
+            by_dex.setdefault((owner, c.pokedex_number), []).append(c)
+    todo = (await session.execute(
+        select(ListCard, CardList.owner_id).join(CardList, CardList.id == ListCard.list_id)
+        .where(ListCard.owned_hint.is_not(None), ListCard.owned_ref_id.is_(None))
+    )).all()
     linked = 0
-    for it in todo:
-        pool = by_dex.get(it.pokedex_number or -1, [])
+    for it, owner in todo:
+        pool = by_dex.get((owner, it.pokedex_number or -1), [])
         if not pool:
             continue
         name, number = parse_owned_hint(it.owned_hint or "")

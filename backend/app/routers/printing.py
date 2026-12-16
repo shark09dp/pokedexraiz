@@ -10,13 +10,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth import current_user, my_list_ids
 from ..db import get_session
 from ..images import print_ready_path
-from ..models import ListCard, PrintPreset
+from ..models import ListCard, PrintPreset, User
 from ..printing import PrintCard, PrintConfig, compute_layout, render_pdf
 from ..serialize import Lookup, format_brl, ref_price
 
-router = APIRouter(prefix="/api/print", tags=["print"])
+router = APIRouter(prefix="/api/print", tags=["print"], dependencies=[Depends(current_user)])
 
 
 class PdfIn(BaseModel):
@@ -35,14 +36,15 @@ async def layout(cfg: PrintConfig) -> dict[str, Any]:
 
 
 @router.post("/pdf")
-async def pdf(body: PdfIn, session: AsyncSession = Depends(get_session)) -> Response:
+async def pdf(body: PdfIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> Response:
     if not body.card_ids:
         raise HTTPException(422, "nenhuma carta selecionada")
     if len(body.card_ids) > 2000:
         raise HTTPException(413, "seleção grande demais (máx. 2000 cartas)")
-    items_by_id = {i.id: i for i in (await session.execute(select(ListCard).where(ListCard.id.in_(body.card_ids)))).scalars()}
+    stmt = select(ListCard).where(ListCard.id.in_(body.card_ids), ListCard.list_id.in_(my_list_ids(user)))
+    items_by_id = {i.id: i for i in (await session.execute(stmt)).scalars()}
     items = [items_by_id[i] for i in body.card_ids if i in items_by_id]
-    lk = await Lookup.build(session, items)
+    lk = await Lookup.build(session, items, user.id)
 
     def build() -> bytes:
         cards: list[PrintCard] = []
@@ -73,21 +75,21 @@ async def pdf(body: PdfIn, session: AsyncSession = Depends(get_session)) -> Resp
 
 
 @router.get("/presets")
-async def presets(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
-    rows = list((await session.execute(select(PrintPreset).order_by(PrintPreset.name))).scalars())
+async def presets(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    rows = list((await session.execute(select(PrintPreset).where(PrintPreset.owner_id == user.id).order_by(PrintPreset.name))).scalars())
     return [{"id": p.id, "name": p.name, "config": p.config} for p in rows]
 
 
 @router.post("/presets")
-async def save_preset(body: PresetIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    p = PrintPreset(name=body.name.strip() or "Preset", config=body.config.model_dump())
+async def save_preset(body: PresetIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    p = PrintPreset(owner_id=user.id, name=body.name.strip() or "Preset", config=body.config.model_dump())
     session.add(p)
     await session.commit()
     return {"id": p.id, "name": p.name, "config": p.config}
 
 
 @router.delete("/presets/{preset_id}")
-async def delete_preset(preset_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, bool]:
-    await session.execute(delete(PrintPreset).where(PrintPreset.id == preset_id))
+async def delete_preset(preset_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, bool]:
+    await session.execute(delete(PrintPreset).where(PrintPreset.id == preset_id, PrintPreset.owner_id == user.id))
     await session.commit()
     return {"ok": True}

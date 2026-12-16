@@ -194,3 +194,25 @@ export interface Stats {
   images: number;
   last_sync: string | null;
 }
+
+export interface Me {
+  id: number;
+  name: string;
+  email: string;
+  role: "admin" | "user";
+  must_change_password: boolean;
+}
+
+export interface AdminUser {
+  id: number;
+  name: string;
+  email: string;
+  role: "admin" | "user";
+  is_active: boolean;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  created_at: string | null;
+  lists: number;
+  cards: number;
+  temporary_password?: string;
+}

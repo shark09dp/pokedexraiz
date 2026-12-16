@@ -1,3 +1,4 @@
+import type { useSWRConfig } from "swr";
 import type { Card, Job } from "./types";
 
 export class ApiError extends Error {
@@ -25,8 +26,19 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
     body: json !== undefined ? JSON.stringify(json) : rest.body,
     cache: "no-store",
   });
-  if (!r.ok) await parseError(r);
+  if (!r.ok) {
+    // sessão ausente ou encerrada (desativação, troca de senha, novo papel): o portão leva ao login
+    if (r.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("auth-required"));
+    await parseError(r);
+  }
+  if (r.status === 204) return undefined as T;
   return (await r.json()) as T;
+}
+
+/** Encerra a sessão e descarta o cache do usuário (o portão leva ao login). */
+export async function logout(mutate: ReturnType<typeof useSWRConfig>["mutate"]) {
+  await api("/api/auth/logout", { method: "POST" });
+  await mutate(() => true, undefined, { revalidate: false });
 }
 
 export const fetcher = <T,>(path: string) => api<T>(path);
