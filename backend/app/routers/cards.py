@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +23,9 @@ from .lists import add_catalog_card
 router = APIRouter(prefix="/api/cards", tags=["cards"], dependencies=[Depends(current_user)])
 
 
+Condition = Literal["NM", "LP", "MP", "HP", "DMG"]
+
+
 class CardPatch(BaseModel):
     status: Literal["owned", "wanted"] | None = None
     to_print: bool | None = None
@@ -36,6 +40,28 @@ class CardPatch(BaseModel):
     notes: str | None = None
     variant_tags: list[str] | None = None
     resolution_status: Literal["manual"] | None = None  # "conferida" sem carta do catálogo
+    condition: Condition | None = None
+    language: str | None = Field(default=None, max_length=10)
+    finish: str | None = Field(default=None, max_length=20)
+    grade_company: str | None = Field(default=None, max_length=20)
+    grade: str | None = Field(default=None, max_length=10)
+    acquired_at: date | None = None
+    acquired_from: str | None = Field(default=None, max_length=120)
+
+
+class BoughtIn(BaseModel):
+    """"Comprei": uma cópia nova entra na coleção, com os detalhes da compra."""
+
+    collection_id: int | None = None  # vazio: a coleção ligada à lista ou a primeira coleção
+    paid_price: float | None = None
+    acquired_at: date | None = None
+    acquired_from: str | None = Field(default=None, max_length=120)
+    condition: Condition | None = None
+    language: str | None = Field(default=None, max_length=10)
+    finish: str | None = Field(default=None, max_length=20)
+    grade_company: str | None = Field(default=None, max_length=20)
+    grade: str | None = Field(default=None, max_length=10)
+    notes: str | None = None
 
 
 class BulkPatch(BaseModel):
@@ -53,16 +79,40 @@ class CopyIn(BaseModel):
     move: bool = False
 
 
+async def target_collection(session: AsyncSession, src_list: CardList) -> CardList | None:
+    """A coleção ligada à lista; sem ligação, a primeira coleção do dono."""
+    if src_list.collection_id:
+        linked = await session.get(CardList, src_list.collection_id)
+        if linked is not None and linked.kind == "collection" and linked.owner_id == src_list.owner_id:
+            return linked
+    return (await session.execute(
+        select(CardList).where(CardList.kind == "collection", CardList.owner_id == src_list.owner_id).order_by(CardList.position, CardList.id)
+    )).scalars().first()
+
+
+# Campos que só fazem sentido na lista de origem e não vão para uma cópia nova.
+NOT_CLONED = {"id", "created_at", "updated_at", "list_id", "position", "owned_hint", "owned_ref_id"}
+
+
+async def clone_card(session: AsyncSession, item: ListCard, target: CardList, **overrides: Any) -> ListCard:
+    next_pos = (
+        await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == target.id))
+    ).scalar_one() + 1
+    cols = {c.key: getattr(item, c.key) for c in ListCard.__table__.columns if c.key not in NOT_CLONED}
+    new = ListCard(**{**cols, "list_id": target.id, "position": next_pos, **overrides})
+    session.add(new)
+    await session.flush()
+    return new
+
+
 async def ensure_in_collection(session: AsyncSession, item: ListCard) -> bool:
-    """Marcar 'Adquirida' numa wishlist adiciona a carta à lista de coleção (se ainda não estiver lá)."""
+    """Marcar 'Tenho' numa lista de desejos adiciona a carta à coleção (se ainda não estiver lá)."""
     if not item.card_cache_id:
         return False
     src_list = await session.get(CardList, item.list_id)
     if not src_list or src_list.kind == "collection":
         return False
-    coll = (await session.execute(
-        select(CardList).where(CardList.kind == "collection", CardList.owner_id == src_list.owner_id).order_by(CardList.position)
-    )).scalars().first()
+    coll = await target_collection(session, src_list)
     if not coll:
         return False
     exists = (await session.execute(
@@ -96,7 +146,7 @@ def _dec(v: float | None) -> Decimal | None:
 
 @router.get("/{card_id}")
 async def get_card(card_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
-    return await serialize_card(session, await get_my_card(session, user, card_id))
+    return await serialize_card(session, await get_my_card(session, user, card_id), user.id)
 
 
 @router.patch("/{card_id}")
@@ -147,24 +197,43 @@ async def delete_card(card_id: int, session: AsyncSession = Depends(get_session)
 async def copy_card(card_id: int, body: CopyIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
     item = await get_my_card(session, user, card_id)
     target = await get_my_list(session, user, body.list_id)
-    next_pos = (
-        await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == target.id))
-    ).scalar_one() + 1
     if body.move:
         item.list_id = target.id
-        item.position = next_pos
+        item.position = (
+            await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == target.id))
+        ).scalar_one() + 1
         await session.commit()
         await session.refresh(item)
         return await serialize_card(session, item, user.id)
-    cols = {c.key: getattr(item, c.key) for c in ListCard.__table__.columns if c.key not in ("id", "created_at", "updated_at")}
-    cols["list_id"] = target.id
-    cols["position"] = next_pos
-    cols["status"] = "owned" if target.kind == "collection" else item.status
-    new = ListCard(**cols)
-    session.add(new)
+    status = "owned" if target.kind == "collection" else item.status
+    new = await clone_card(session, item, target, status=status, owned_hint=item.owned_hint if target.id == item.list_id else None)
     await session.commit()
     await session.refresh(new)
     return await serialize_card(session, new, user.id)
+
+
+@router.post("/{card_id}/bought")
+async def bought(card_id: int, body: BoughtIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    """Registra a compra de uma carta da lista: uma cópia nova entra na coleção e o desejo fica como conquistado."""
+    item = await get_my_card(session, user, card_id)
+    src = await session.get(CardList, item.list_id)
+    if body.collection_id is not None:
+        coll = await get_my_list(session, user, body.collection_id)
+        if coll.kind != "collection":
+            raise HTTPException(422, "A lista escolhida não é uma coleção.")
+    else:
+        coll = await target_collection(session, src)
+    if coll is None:
+        raise HTTPException(409, "Crie uma coleção antes (uma lista do tipo Coleção).")
+    details = body.model_dump(exclude={"collection_id", "paid_price"})
+    copy = await clone_card(session, item, coll, status="owned", to_print=False, paid_price=_dec(body.paid_price), **details)
+    if src.kind != "collection":
+        item.status = "owned"
+    await session.commit()
+    await session.refresh(item)
+    await session.refresh(copy)
+    return {"card": await serialize_card(session, item, user.id), "copy": await serialize_card(session, copy, user.id),
+            "collection": {"id": coll.id, "name": coll.name}}
 
 
 def _base_name(name: str | None) -> str:

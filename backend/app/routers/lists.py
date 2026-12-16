@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_user, get_my_list
@@ -27,6 +27,7 @@ class ListIn(BaseModel):
     description: str | None = None
     icon: str | None = None
     color: str | None = None
+    collection_id: int | None = None
 
 
 class ListPatch(BaseModel):
@@ -35,6 +36,20 @@ class ListPatch(BaseModel):
     description: str | None = None
     icon: str | None = None
     color: str | None = None
+    collection_id: int | None = None
+
+
+async def check_collection_link(session: AsyncSession, user: User, lst_kind: str, collection_id: int | None, self_id: int | None = None) -> None:
+    """A coleção ligada precisa ser uma coleção do próprio usuário; coleções não se ligam a outra."""
+    if collection_id is None:
+        return
+    if lst_kind == "collection":
+        raise HTTPException(422, "Uma coleção não pode ser ligada a outra coleção.")
+    target = await session.get(CardList, collection_id)
+    if target is None or target.owner_id != user.id or target.id == self_id:
+        raise HTTPException(404, "coleção não encontrada")
+    if target.kind != "collection":
+        raise HTTPException(422, "A lista escolhida não é uma coleção.")
 
 
 class ReorderIn(BaseModel):
@@ -62,6 +77,7 @@ def list_dict(lst: CardList, stats: dict[str, Any] | None = None) -> dict[str, A
         "icon": lst.icon,
         "color": lst.color,
         "description": lst.description,
+        "collection_id": lst.collection_id,
         "position": lst.position,
         "source_file": lst.source_file,
         "created_at": lst.created_at.isoformat() if lst.created_at else None,
@@ -108,7 +124,9 @@ async def get_lists(session: AsyncSession = Depends(get_session), user: User = D
 
 @router.post("")
 async def new_list(body: ListIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    await check_collection_link(session, user, body.kind, body.collection_id)
     lst = await create_list(session, user.id, body.name.strip() or "Nova lista", body.kind, body.icon, body.color, body.description)
+    lst.collection_id = body.collection_id
     await session.commit()
     await session.refresh(lst)
     return list_dict(lst, {"count": 0, "have_count": 0})
@@ -175,7 +193,15 @@ async def get_list(
 async def patch_list(list_id: int, body: ListPatch, session: AsyncSession = Depends(get_session),
                      user: User = Depends(current_user)) -> dict[str, Any]:
     lst = await get_my_list(session, user, list_id)
-    for k, v in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    kind = data.get("kind") or lst.kind
+    if kind == "collection":
+        data["collection_id"] = None  # virou coleção: deixa de apontar para outra
+    await check_collection_link(session, user, kind, data.get("collection_id", lst.collection_id), lst.id)
+    if lst.kind == "collection" and kind != "collection":
+        # deixou de ser coleção: as listas que apontavam para ela voltam a contar todas as coleções
+        await session.execute(update(CardList).where(CardList.collection_id == lst.id).values(collection_id=None))
+    for k, v in data.items():
         setattr(lst, k, v)
     await session.commit()
     await session.refresh(lst)

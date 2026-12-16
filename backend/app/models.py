@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -119,6 +120,8 @@ class CardList(Base):
     slug: Mapped[str] = mapped_column(String(140), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(20), default="custom")  # collection|wishlist|priority|substitution|custom
+    # Listas que não são coleção podem apontar para a coleção que alimentam ("Tenho" e "Comprei" usam esta).
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey("card_lists.id", ondelete="SET NULL"))
     icon: Mapped[str | None] = mapped_column(String(40))
     color: Mapped[str | None] = mapped_column(String(20))
     position: Mapped[int] = mapped_column(Integer, default=0)
@@ -169,6 +172,15 @@ class ListCard(Base):
     owned_hint: Mapped[str | None] = mapped_column(Text)
     owned_ref_id: Mapped[int | None] = mapped_column(ForeignKey("cards.id", ondelete="SET NULL"))
     custom_image_id: Mapped[str | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
+
+    # Detalhes da cópia física (numa coleção, cada linha é uma cópia).
+    condition: Mapped[str | None] = mapped_column(String(10))  # NM|LP|MP|HP|DMG
+    language: Mapped[str | None] = mapped_column(String(10))  # pt|en|ja|...
+    finish: Mapped[str | None] = mapped_column(String(20))  # normal|holo|reverse|...
+    grade_company: Mapped[str | None] = mapped_column(String(20))
+    grade: Mapped[str | None] = mapped_column(String(10))
+    acquired_at: Mapped[date | None] = mapped_column(Date)
+    acquired_from: Mapped[str | None] = mapped_column(String(120))
 
     resolution_status: Mapped[str] = mapped_column(String(20), default="pending")
     # pending|resolved|ambiguous|not_found|manual

@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .images import media_url
@@ -62,7 +62,8 @@ class Lookup:
         self.cats: dict[str, CatalogCard] = {}
         self.images: dict[str, Image] = {}
         self.lists: dict[int, CardList] = {}
-        self.owned_cat_ids: set[str] = set()
+        # (coleção, carta do catálogo) -> cópias que o usuário tem
+        self.copies_by: dict[tuple[int, str], int] = {}
         self.refs: dict[int, ListCard] = {}
 
     @classmethod
@@ -82,16 +83,35 @@ class Lookup:
         }
         if img_ids:
             lk.images = {i.id: i for i in (await session.execute(select(Image).where(Image.id.in_(img_ids)))).scalars()}
-        coll_ids = [l.id for l in lk.lists.values() if l.kind == "collection"]
+        coll_ids = lk.collection_ids()
         if coll_ids:
-            lk.owned_cat_ids = set(
-                (await session.execute(
-                    select(ListCard.card_cache_id).where(
-                        ListCard.list_id.in_(coll_ids), ListCard.status == "owned", ListCard.card_cache_id.is_not(None)
-                    )
-                )).scalars()
+            rows = await session.execute(
+                select(ListCard.list_id, ListCard.card_cache_id, func.count())
+                .where(ListCard.list_id.in_(coll_ids), ListCard.status == "owned", ListCard.card_cache_id.is_not(None))
+                .group_by(ListCard.list_id, ListCard.card_cache_id)
             )
+            lk.copies_by = {(lid, cid): n for lid, cid, n in rows}
         return lk
+
+    def collection_ids(self) -> list[int]:
+        return [l.id for l in sorted(self.lists.values(), key=lambda l: (l.position, l.id)) if l.kind == "collection"]
+
+    def target_collections(self, lst: CardList | None) -> list[int]:
+        """Coleções que contam para o "Tenho" de uma lista: a própria, a ligada ou, sem ligação, todas."""
+        if lst is None:
+            return []
+        if lst.kind == "collection":
+            return [lst.id]
+        linked = self.lists.get(lst.collection_id or -1)
+        if linked is not None and linked.kind == "collection":
+            return [linked.id]
+        return self.collection_ids()
+
+    def copies(self, item: ListCard) -> int:
+        lst = self.lists.get(item.list_id)
+        if not item.card_cache_id:
+            return 1 if lst and lst.kind == "collection" and item.status == "owned" else 0
+        return sum(self.copies_by.get((cid, item.card_cache_id), 0) for cid in self.target_collections(lst))
 
     def image_of(self, item: ListCard) -> tuple[Image | None, str | None]:
         if item.custom_image_id and item.custom_image_id in self.images:
@@ -105,7 +125,7 @@ class Lookup:
         lst = self.lists.get(item.list_id)
         if lst and lst.kind == "collection":
             return item.status == "owned"
-        return bool(item.card_cache_id and item.card_cache_id in self.owned_cat_ids)
+        return self.copies(item) > 0
 
     def set_code(self, item: ListCard) -> str | None:
         s = self.sets.get(item.set_id or "")
@@ -146,6 +166,14 @@ class Lookup:
             "status": item.status,
             "to_print": item.to_print,
             "in_collection": self.in_collection(item),
+            "copies": self.copies(item),
+            "condition": item.condition,
+            "language": item.language,
+            "finish": item.finish,
+            "grade_company": item.grade_company,
+            "grade": item.grade,
+            "acquired_at": item.acquired_at.isoformat() if item.acquired_at else None,
+            "acquired_from": item.acquired_from,
             "price_min": f(item.price_min),
             "price_avg": f(item.price_avg),
             "price_max": f(item.price_max),

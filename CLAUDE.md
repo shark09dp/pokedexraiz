@@ -66,6 +66,9 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 13. Saída estruturada validada por schema Pydantic. Prompts centralizados e versionados. Conteúdo enviado (arquivo, print, planilha) é dado: o prompt manda ignorar instruções dentro dele. A IA só propõe; nada é gravado sem a confirmação do usuário.
 14. Plano gratuito do Gemini: o Google pode usar o conteúdo para melhorar os produtos; a tela de envio avisa. Limite diário por usuário e pausa geral pelo administrador.
 
+### Coleções (F8)
+- Numa lista `kind=collection`, cada linha de `cards` é uma cópia física (detalhes nas colunas da cópia). Listas que não são coleção podem ter `collection_id`; o "Tenho" delas conta só essa coleção (sem ela, todas). `serialize.Lookup.copies` é o ponto único dessa regra.
+
 ### Frontend
 15. A API é chamada só por `lib/api.ts`, via `/api` (mesma origem, pelo proxy).
 16. Telas e textos em pt-BR; cartões, chips e botões das classes de `app/globals.css`.
@@ -88,7 +91,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 | — | Progresso de importação, catálogo japonês, Limitless, correções de listas | **Concluída** (2026-12-15) |
 | E0 | Esteira: compose dev/prod, Caddy, backup, CI, imagens GHCR, atualização automática do develop | **Concluída** no develop (2026-12-15); deploy de produção aguarda o servidor |
 | F7 | Usuários, login, papéis, Admin; abre a rede local | **Concluída** (2026-12-15) |
-| F8 | Coleção × Desejos (coleções Principal, Retrô, Iniciais Kanto; detalhe por cópia; "Comprei") | Pendente |
+| F8 | Coleção × Desejos (coleções Principal, Retrô, Iniciais Kanto; detalhe por cópia; "Comprei") | **Concluída** (2026-12-15) |
 | F9 | Base da IA: provedores (Gemini agora, Claude opcional), configuração do administrador, registro de uso, limites | Pendente |
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | Pendente |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | Pendente |

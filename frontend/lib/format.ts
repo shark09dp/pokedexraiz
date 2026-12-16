@@ -1,4 +1,4 @@
-import type { Card, ListKind } from "./types";
+import type { Card, Condition, ListKind } from "./types";
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const eur = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "EUR" });
@@ -31,6 +31,35 @@ export const KIND_LABEL: Record<ListKind, string> = {
   priority: "Prioridade",
   substitution: "Substituições",
   custom: "Lista",
+};
+
+export const CONDITION_LABEL: Record<Condition, string> = {
+  NM: "NM · quase nova",
+  LP: "LP · pouco usada",
+  MP: "MP · usada",
+  HP: "HP · muito usada",
+  DMG: "DMG · danificada",
+};
+
+export const LANGUAGE_LABEL: Record<string, string> = {
+  pt: "Português",
+  en: "Inglês",
+  ja: "Japonês",
+  es: "Espanhol",
+  fr: "Francês",
+  de: "Alemão",
+  it: "Italiano",
+  ko: "Coreano",
+  zh: "Chinês",
+};
+
+export const FINISH_LABEL: Record<string, string> = {
+  normal: "Normal",
+  holo: "Holo",
+  reverse: "Reverse holo",
+  "cosmos-holo": "Cosmos holo",
+  "full-art": "Full art",
+  "1st-edition": "1ª edição",
 };
 
 export const COLOR_DOT: Record<string, string> = {

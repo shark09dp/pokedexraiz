@@ -277,9 +277,20 @@ function EditListDialog({
   const [color, setColor] = useState(list.color ?? "zinc");
   const [icon, setIcon] = useState(list.icon ?? "list");
   const [description, setDescription] = useState(list.description ?? "");
+  const [collectionId, setCollectionId] = useState<number | null>(list.collection_id);
+  const { data: lists } = useSWR<ListSummary[]>("/api/lists");
+  const collections = lists?.filter((l) => l.kind === "collection" && l.id !== list.id) ?? [];
 
   const save = async () => {
-    await api(`/api/lists/${list.id}`, { method: "PATCH", json: { name, kind, color, icon, description: description || null } });
+    try {
+      await api(`/api/lists/${list.id}`, {
+        method: "PATCH",
+        json: { name, kind, color, icon, description: description || null, collection_id: kind === "collection" ? null : collectionId },
+      });
+    } catch (e) {
+      toast((e as Error).message, "error");
+      return;
+    }
     toast("Lista atualizada");
     onSaved();
     onClose();
@@ -309,8 +320,24 @@ function EditListDialog({
                 </option>
               ))}
             </select>
-            {kind === "collection" && <p className="mt-1 text-[11.5px] text-zinc-500">Listas do tipo Coleção definem o selo “Tenho” em todas as outras listas.</p>}
+            {kind === "collection" && (
+              <p className="mt-1 text-[11.5px] text-zinc-500">Cada carta de uma coleção é uma cópia física. As coleções definem o selo “Tenho” nas outras listas.</p>
+            )}
           </label>
+          {kind !== "collection" && (
+            <label className="block">
+              <span className="label">Coleção ligada</span>
+              <select className="input mt-1" value={collectionId ?? ""} onChange={(e) => setCollectionId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">Nenhuma: “Tenho” vale para qualquer coleção</option>
+                {collections.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11.5px] text-zinc-500">“Comprei” manda a cópia para esta coleção, e o “Tenho” desta lista conta só ela.</p>
+            </label>
+          )}
           <div>
             <span className="label">Cor e ícone</span>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
