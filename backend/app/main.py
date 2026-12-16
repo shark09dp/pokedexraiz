@@ -34,7 +34,7 @@ for r in (system.router, auth.router, users.router, lists.router, cards.router, 
 @app.exception_handler(AiUnavailable)
 async def ai_unavailable(_: Request, error: AiUnavailable) -> JSONResponse:
     """Falha da IA chega à tela com a mensagem pronta e o motivo (cota, chave, limite...)."""
-    status = 429 if error.reason in ("daily_limit", "quota") else 503
+    status = 429 if error.reason in ("daily_limit", "quota") else 422 if error.reason in ("bad_file", "too_large") else 503
     return JSONResponse({"detail": error.message, "reason": error.reason}, status_code=status)
 
 

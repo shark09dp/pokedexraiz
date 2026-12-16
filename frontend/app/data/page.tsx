@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { useSession } from "@/components/AuthGate";
+import { AiImport } from "@/components/data/AiImport";
 import { JobProgress } from "@/components/JobProgress";
 import { useToast } from "@/components/Toast";
 import { api, startJob } from "@/lib/api";
@@ -41,6 +42,7 @@ interface Preview {
   raw_items: Record<string, unknown>[];
   summary: { total: number; ok: number; warn: number; error: number };
   items: PreviewRow[];
+  ai_warnings?: string[];
 }
 interface Run {
   id: number;
@@ -72,17 +74,20 @@ export default function DataPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const backupRef = useRef<HTMLInputElement>(null);
 
+  const show = (p: Preview) => {
+    setPreview(p);
+    setName(p.suggested.name);
+    setKind(p.suggested.kind);
+    setMode(p.existing_list ? "merge" : "new");
+    setTarget(p.existing_list?.id ?? "");
+  };
+
   const load = async (file: File) => {
     setLoading(true);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const p = await api<Preview>("/api/import/preview", { method: "POST", body: fd });
-      setPreview(p);
-      setName(p.suggested.name);
-      setKind(p.suggested.kind);
-      setMode(p.existing_list ? "merge" : "new");
-      setTarget(p.existing_list?.id ?? "");
+      show(await api<Preview>("/api/import/preview", { method: "POST", body: fd }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -103,6 +108,7 @@ export default function DataPage() {
         list_name: name,
         kind,
         target_list_id: mode === "merge" && target ? target : null,
+        source: preview.ai_warnings ? "ai" : "upload",
       },
       });
     } catch (e) {
@@ -180,6 +186,7 @@ export default function DataPage() {
           <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && load(e.target.files[0])} />
         </div>
       )}
+      {!preview && <AiImport<Preview> onPreview={show} />}
 
       {preview && (
         <section className="panel overflow-hidden animate-pop-in">
@@ -233,6 +240,12 @@ export default function DataPage() {
               <input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} className="accent-accent-600" />
               Mostrar só cartas com aviso
             </label>
+            {preview.ai_warnings && <span className="text-zinc-500">· extraído pela IA: confira número e coleção antes de importar</span>}
+            {preview.ai_warnings?.map((w) => (
+              <span key={w} className="text-amber-600">
+                · {w}
+              </span>
+            ))}
             {mode === "merge" && <span className="text-zinc-500">· ao juntar, só entram as cartas cujo nome ainda não existe na lista</span>}
           </div>
           <div className="max-h-[60vh] overflow-y-auto">

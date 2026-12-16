@@ -8,13 +8,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..ai import providers
-from ..ai.client import used_today, user_limit
+from ..ai.client import generate, used_today, user_limit
 from ..ai.config import (
     DEFAULT_MODELS,
     FEATURES,
@@ -29,9 +29,12 @@ from ..ai.config import (
     save_config,
 )
 from ..ai.errors import PROVIDER_NAME, AiUnavailable
+from ..ai.importing import IMPORT_PROMPT, MAX_TEXT_CHARS, Extraction, file_parts, to_raw_items
 from ..auth import current_user, require_admin
 from ..db import get_session
+from ..importer import preview_items
 from ..models import AiCredential, AiUsage, User
+from ..resolver import ResolveContext
 
 router = APIRouter(tags=["ai"])
 
@@ -52,6 +55,35 @@ async def ai_status(session: AsyncSession = Depends(get_session), user: User = D
     limit = user_limit(user, config)
     used = await used_today(session, user.id)
     return {"paused": config.paused, "daily_limit": limit, "used_today": used, "remaining": max(limit - used, 0), "features": features}
+
+
+@router.post("/api/ai/import/extract")
+async def ai_import(text: str = Form(""), file: UploadFile | None = File(None), session: AsyncSession = Depends(get_session),
+                    user: User = Depends(current_user)) -> dict[str, Any]:
+    """A IA extrai as cartas; a resposta tem o mesmo formato do preview de JSON. Nada é gravado aqui."""
+    parts: list[providers.Part] = []
+    if text.strip():
+        parts.append(f"Texto colado pelo usuário:\n{text.strip()[:MAX_TEXT_CHARS]}")
+    if file is not None and file.filename:
+        parts.extend(file_parts(file.filename, file.content_type, await file.read()))
+    if not parts:
+        raise HTTPException(422, "Cole um texto ou envie um arquivo.")
+    extraction = await generate(session, user, "import", IMPORT_PROMPT, parts, Extraction)
+    raw_items = to_raw_items(extraction)
+    if not raw_items:
+        raise HTTPException(422, "A IA não encontrou cartas neste conteúdo." + (f" {' '.join(extraction.warnings)}" if extraction.warnings else ""))
+    ctx = await ResolveContext.load(session, with_cards=False)
+    base = (file.filename.rsplit(".", 1)[0] if file is not None and file.filename else "texto colado")
+    return {
+        "file_name": f"IA: {base}",
+        "file_hash": "",
+        "suggested": {"name": (extraction.list_name or base).strip()[:120] or "Lista importada", "kind": "wishlist"},
+        "existing_list": None,
+        "already_imported": False,
+        "raw_items": raw_items,
+        "ai_warnings": extraction.warnings,
+        **preview_items(raw_items, ctx),
+    }
 
 
 # ---------- administrador ----------

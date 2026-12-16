@@ -60,7 +60,7 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 | **Pendências** | Cartas que o sistema não identificou sozinho, com sugestões numeradas (`1`–`6`, `Enter`), mapeamento de setIds desconhecidos e "Marcar conferida" |
 | **Explorador** | Busca no catálogo local (nome, `#106`, `094/202`, coleção) e "Adicionar à lista" |
 | **Estúdio de Impressão** | A4 com 4/6/8/9/12/16 cartas. O 3×3 sai no **tamanho real 63×88 mm**. Espaçamento, margem, marcas de corte, linha tracejada, rodapé e presets. Ctrl+P ou **PDF** (ReportLab) |
-| **Importar & Dados** | Importar JSON com preview, baixar imagens, backup e restauração das suas listas. O administrador também reimporta a pasta seed e sincroniza catálogo e preços |
+| **Importar & Dados** | Importar JSON com preview; **Importar com IA**: cole uma lista em qualquer formato ou envie planilha (CSV/XLSX), print, foto ou PDF, e confira o resultado antes de importar; baixar imagens, backup e restauração das suas listas. O administrador também reimporta a pasta seed e sincroniza catálogo e preços |
 | **Minha conta** | Trocar a senha (encerra as outras sessões) e sair |
 | **Admin** | Só administradores: criar usuários (senha provisória exibida uma vez), mudar papel, desativar, gerar nova senha provisória, encerrar sessões e excluir contas. O último administrador ativo não pode ser rebaixado nem removido. Aba **IA**: chaves (Gemini/Claude), provedor e modelo por recurso, limite diário, pausa geral. Aba **Uso**: chamadas, erros e tokens por usuário, recurso e modelo |
 
