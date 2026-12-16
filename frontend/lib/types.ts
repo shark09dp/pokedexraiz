@@ -1,5 +1,6 @@
 export type ListKind = "collection" | "wishlist" | "priority" | "substitution" | "custom";
 export type CardStatus = "owned" | "wanted";
+export type Condition = "NM" | "LP" | "MP" | "HP" | "DMG";
 export type ResolutionStatus = "pending" | "resolved" | "ambiguous" | "not_found" | "manual";
 
 export interface ListSummary {
@@ -10,6 +11,7 @@ export interface ListSummary {
   icon: string | null;
   color: string | null;
   description: string | null;
+  collection_id: number | null;
   position: number;
   source_file: string | null;
   count: number;
@@ -57,6 +59,15 @@ export interface Card {
   status: CardStatus;
   to_print: boolean;
   in_collection: boolean;
+  /** cópias na(s) coleção(ões) que valem para esta lista */
+  copies: number;
+  condition: Condition | null;
+  language: string | null;
+  finish: string | null;
+  grade_company: string | null;
+  grade: string | null;
+  acquired_at: string | null;
+  acquired_from: string | null;
   price_min: number | null;
   price_avg: number | null;
   price_max: number | null;

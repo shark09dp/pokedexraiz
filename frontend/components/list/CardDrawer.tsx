@@ -23,6 +23,7 @@ import type { Card, ListSummary } from "@/lib/types";
 import { ArtPicker } from "../ArtPicker";
 import { CardImage, CardThumb } from "../CardImage";
 import { useToast } from "../Toast";
+import { BoughtButton, CopyDetails } from "./CopyDetails";
 import { StatusPill } from "./StatusPill";
 import { InlineMoney } from "./TableView";
 
@@ -146,6 +147,12 @@ export function CardDrawer({ card, onClose, onPrev, onNext, onUpdate, onToggleOw
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <StatusPill card={card} onClick={() => onToggleOwned(card)} />
+                {card.list_kind !== "collection" && <BoughtButton card={card} onReplace={onReplace} />}
+                {card.list_kind !== "collection" && card.copies > 0 && (
+                  <span className="chip" title="Cópias na coleção">
+                    {card.copies} {card.copies === 1 ? "cópia" : "cópias"}
+                  </span>
+                )}
                 <button
                   className={clsx("btn h-6 rounded-full px-2 text-[11.5px]", card.to_print && "btn-primary")}
                   onClick={() => onUpdate(card, { to_print: !card.to_print })}
@@ -236,6 +243,12 @@ export function CardDrawer({ card, onClose, onPrev, onNext, onUpdate, onToggleOw
                 </p>
               )}
             </Section>
+
+            {card.list_kind === "collection" && (
+              <Section title="Detalhes da cópia">
+                <CopyDetails card={card} onUpdate={onUpdate} />
+              </Section>
+            )}
 
             {(card.owned_ref || card.owned_hint) && (
               <Section title="Tenho hoje">

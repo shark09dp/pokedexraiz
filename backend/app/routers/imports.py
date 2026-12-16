@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -26,7 +26,7 @@ EXPORT_FIELDS = [
     "card_number", "number_lookup", "number_alternatives", "printed_total", "set_alias", "set_name_raw", "set_id",
     "status", "to_print", "price_min", "price_avg", "price_max", "price_currency", "price_raw_note", "paid_price",
     "notes", "owned_hint", "custom_image_id", "resolution_status", "confidence", "candidates", "parse_warnings",
-    "original_json",
+    "original_json", "condition", "language", "finish", "grade_company", "grade", "acquired_at", "acquired_from",
 ]
 DECIMALS = {"price_min", "price_avg", "price_max", "paid_price"}
 
@@ -125,12 +125,15 @@ async def runs(session: AsyncSession = Depends(get_session), user: User = Depend
 def _jsonable(v: Any) -> Any:
     if isinstance(v, Decimal):
         return float(v)
+    if isinstance(v, date):
+        return v.isoformat()
     return v
 
 
 @router.get("/export")
 async def export(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> Response:
     lists = list((await session.execute(select(CardList).where(CardList.owner_id == user.id).order_by(CardList.position, CardList.id))).scalars())
+    index = {l.id: i for i, l in enumerate(lists)}
     items = list((await session.execute(
         select(ListCard).where(ListCard.list_id.in_(my_list_ids(user))).order_by(ListCard.list_id, ListCard.position, ListCard.id)
     )).scalars())
@@ -143,7 +146,7 @@ async def export(session: AsyncSession = Depends(get_session), user: User = Depe
         "lists": [
             {
                 "name": l.name, "kind": l.kind, "icon": l.icon, "color": l.color, "description": l.description,
-                "position": l.position, "source_file": l.source_file,
+                "position": l.position, "source_file": l.source_file, "collection_index": index.get(l.collection_id or -1),
                 "cards": [
                     {"uid": i.id, "owned_ref_uid": i.owned_ref_id, **{k: _jsonable(getattr(i, k)) for k in EXPORT_FIELDS}}
                     for i in items if i.list_id == l.id
@@ -174,6 +177,7 @@ async def restore(file: UploadFile = File(...), session: AsyncSession = Depends(
         await session.merge(SetAlias(alias=a["alias"], set_id=a["set_id"], source="user", note=a.get("note")))
     uid_map: dict[int, ListCard] = {}
     pending_refs: list[tuple[ListCard, int]] = []
+    created: list[CardList] = []
     n_cards = 0
     for l in data.get("lists", []):
         lst = CardList(owner_id=user.id, name=l["name"], slug=f"tmp-{len(uid_map)}-{l['position']}-{l['name'][:20]}", kind=l.get("kind", "custom"),
@@ -181,12 +185,15 @@ async def restore(file: UploadFile = File(...), session: AsyncSession = Depends(
                        position=l.get("position", 0), source_file=l.get("source_file"))
         session.add(lst)
         await session.flush()
+        created.append(lst)
         lst.slug = f"{slugify(lst.name)}-{lst.id}"
         for c in l.get("cards", []):
             fields = {k: c.get(k) for k in EXPORT_FIELDS}
             for k in DECIMALS:
                 if fields.get(k) is not None:
                     fields[k] = Decimal(str(fields[k]))
+            if fields.get("acquired_at"):
+                fields["acquired_at"] = date.fromisoformat(fields["acquired_at"])
             if fields.get("card_cache_id") not in cat_ids:
                 fields["card_cache_id"] = None
                 if fields.get("resolution_status") in ("resolved", "manual"):
@@ -203,6 +210,10 @@ async def restore(file: UploadFile = File(...), session: AsyncSession = Depends(
             if c.get("owned_ref_uid") is not None:
                 pending_refs.append((item, c["owned_ref_uid"]))
     await session.flush()
+    for lst, l in zip(created, data.get("lists", [])):
+        ci = l.get("collection_index")
+        if isinstance(ci, int) and 0 <= ci < len(created) and created[ci].kind == "collection" and lst.kind != "collection":
+            lst.collection_id = created[ci].id
     for item, ref_uid in pending_refs:
         ref = uid_map.get(ref_uid)
         if ref is not None:

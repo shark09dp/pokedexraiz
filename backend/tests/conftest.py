@@ -72,7 +72,8 @@ async def app(database):
     from app.main import app as fastapi_app
 
     async with engine.begin() as conn:
-        await conn.execute(text("TRUNCATE users, card_lists, cards, import_runs, print_presets RESTART IDENTITY CASCADE"))
+        tables = "users, card_lists, cards, import_runs, print_presets, card_cache, sets, images, set_aliases"
+        await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     auth.reset_attempts()
     yield fastapi_app
     await engine.dispose()  # cada teste tem o próprio laço de eventos: as conexões não podem ser reaproveitadas

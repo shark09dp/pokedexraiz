@@ -56,7 +56,7 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 |---|---|
 | **Minhas Listas** | Visão geral, com progresso "Tenho X/Y" e o valor que falta comprar |
 | **Lista** | Fichário (3×3 ou 4×3, páginas espelhadas, ←/→) ou Tabela (ordenação, edição inline, seleção em lote). Arrastar e soltar reordena. Filtros: Tenho / Falta / Para imprimir / A conferir, coleção, variante, faixa da Pokédex e faixa de preço |
-| **Painel da carta** | Tenho/Falta, imprimir, preços mín/médio/máx, preço pago, preços online (Cardmarket €, TCGplayer US$), "tenho hoje", notas, trocar arte, enviar imagem ou URL, copiar ou mover entre listas. Atalhos `T`, `P`, `J`/`K` |
+| **Painel da carta** | Tenho/Falta, **Comprei**, imprimir, preços mín/médio/máx, preço pago, preços online (Cardmarket €, TCGplayer US$), detalhes da cópia (nas coleções), "tenho hoje", notas, trocar arte, enviar imagem ou URL, copiar ou mover entre listas. Atalhos `T`, `P`, `J`/`K` |
 | **Pendências** | Cartas que o sistema não identificou sozinho, com sugestões numeradas (`1`–`6`, `Enter`), mapeamento de setIds desconhecidos e "Marcar conferida" |
 | **Explorador** | Busca no catálogo local (nome, `#106`, `094/202`, coleção) e "Adicionar à lista" |
 | **Estúdio de Impressão** | A4 com 4/6/8/9/12/16 cartas. O 3×3 sai no **tamanho real 63×88 mm**. Espaçamento, margem, marcas de corte, linha tracejada, rodapé e presets. Ctrl+P ou **PDF** (ReportLab) |
@@ -68,7 +68,9 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 
 ## Regras importantes
 
-- **"Tenho"** vem das listas do tipo *Coleção* (a "Coleção Atual"). Em qualquer outra lista, a carta mostra "Tenho" se ela estiver na coleção. Marcar uma carta como adquirida numa wishlist já a adiciona à coleção.
+- **Coleções e desejos:** você pode ter várias listas do tipo *Coleção* (por exemplo Principal, Retrô, Iniciais Kanto). Cada carta de uma coleção é **uma cópia física**, com estado (NM a DMG), idioma, acabamento, graduação, data e local da compra e preço pago; "Mais uma cópia" duplica a linha. Uma lista de desejos pode ser **ligada a uma coleção** (Editar lista → Coleção ligada).
+- **"Tenho"** numa lista de desejos ligada conta só a coleção ligada; sem ligação, conta qualquer coleção sua. O painel da carta mostra quantas cópias você tem.
+- **"Comprei"** (no painel de uma carta de desejos) registra a compra: uma cópia nova entra na coleção ligada (ou na que você escolher) com preço, data, local, estado e idioma, e o desejo fica como conquistado. Marcar "Tenho" sem detalhes continua funcionando como antes.
 - **Imagens:** primeiro TCGdex PT (`high.png`), depois TCGdex EN/JA, depois PokemonTCG Data (`_hires.png`) e por fim Limitless TCG (promos MEP/SVP e coleções japonesas); se nada existir, você envia a imagem.
 - **Cartas japonesas:** o catálogo japonês do TCGdex entra com ids `ja-<coleção>-<número>` (ex.: `ja-M6a-114`) e nomes traduzidos para inglês pela tabela de espécies da PokeAPI. Ele só é usado na identificação automática de cartas marcadas como japonesas ("japonesa", "jp" ou um apelido terminado em `-ja`); no seletor de arte e no Explorador aparecem com o selo JP.
 - **Preços online** ficam em EUR/USD, sem conversão. Os seus preços em R$ nunca são sobrescritos.
