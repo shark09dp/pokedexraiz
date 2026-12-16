@@ -231,3 +231,89 @@ async def test_ai_import_previews_then_commits(admin, monkeypatch):
     assert (await admin.get("/api/import/runs")).json()[0]["source"] == "ai"
     r = await admin.post("/api/ai/import/extract", files={"file": ("x.xls", b"abc")})
     assert r.status_code == 422 and r.json()["reason"] == "bad_file"
+
+
+# ---------- F11: montar lista, completar coleção, pendências ----------
+
+
+async def _catalog(cards: list[tuple[str, str, list[int], str]]) -> None:
+    from app.db import SessionLocal
+    from app.models import CatalogCard, Set
+
+    async with SessionLocal() as s:
+        s.add(Set(id="sv3pt5", code="MEW", name_en="151", printed_total=165, release_date="2023-09-22"))
+        await s.flush()
+        for card_id, name, dex, rarity in cards:
+            local = card_id.split("-")[1]
+            s.add(CatalogCard(id=card_id, set_id="sv3pt5", local_id=local, number_norm=local, name_en=name, dex_ids=dex, rarity=rarity))
+        await s.commit()
+
+
+async def test_build_list_from_prompt_and_complete_collection(admin, monkeypatch):
+    from app.ai.building import CatalogFilter
+
+    await _catalog([("sv3pt5-1", "Bulbasaur", [1], "Common"), ("sv3pt5-4", "Charmander", [4], "Common"),
+                    ("sv3pt5-166", "Bulbasaur", [1], "Illustration rare"), ("sv3pt5-25", "Pikachu", [25], "Common")])
+    seen = {}
+
+    async def structured(resolved, system, parts, schema):
+        seen["parts"] = parts
+        return providers.Reply(parsed=CatalogFilter(pokedex_numbers=[1, 4], set_ids=["sv3pt5"], list_name="Iniciais 151",
+                                                    explanation="Bulbasaur e Charmander da 151"))
+
+    monkeypatch.setattr(providers, "structured", structured)
+    await admin.post("/api/admin/ai/credentials", json={"provider": "google", "label": "G", "key": KEY})
+    r = await admin.post("/api/ai/build/preview", json={"prompt": "iniciais da 151"})
+    assert r.status_code == 200, r.text
+    preview = r.json()
+    assert [c["id"] for c in preview["cards"]] == ["sv3pt5-1", "sv3pt5-4", "sv3pt5-166"]
+    assert "sv3pt5: 151 [MEW]" in seen["parts"][0] and "Illustration rare" in seen["parts"][0]
+    assert (await admin.get("/api/lists")).json() == []  # a prévia não grava nada
+
+    coll = (await admin.post("/api/lists", json={"name": "Principal", "kind": "collection"})).json()
+    await admin.post(f"/api/lists/{coll['id']}/cards", json={"card_cache_id": "sv3pt5-1"})
+    r = await admin.post("/api/ai/build/preview", json={"prompt": "completar iniciais", "collection_id": coll["id"]})
+    missing = r.json()
+    assert [c["id"] for c in missing["cards"]] == ["sv3pt5-4", "sv3pt5-166"] and missing["kind"] == "wishlist"
+
+    r = await admin.post("/api/ai/build/commit", json={"name": "Falta", "kind": "wishlist", "collection_id": coll["id"],
+                                                        "card_ids": [c["id"] for c in missing["cards"]]})
+    assert r.status_code == 200, r.text
+    assert r.json()["added"] == 2
+    lst = next(x for x in (await admin.get("/api/lists")).json() if x["id"] == r.json()["list_id"])
+    assert lst["collection_id"] == coll["id"]
+
+
+async def test_pending_suggestions_only_pick_existing_candidates(admin, make_client, monkeypatch):
+    from app.ai.building import PendingChoice, PendingChoices
+    from app.db import SessionLocal
+    from app.models import ListCard
+
+    lst = (await admin.post("/api/lists", json={"name": "Desejos", "kind": "wishlist"})).json()
+    async with SessionLocal() as s:
+        a = ListCard(list_id=lst["id"], position=0, raw_name="#001 Bulbasaur – 1/165", display_name="Bulbasaur", resolution_status="ambiguous",
+                     candidates=[{"card_id": "sv3pt5-1", "name": "Bulbasaur"}, {"card_id": "sv1-1", "name": "Bulbasaur"}])
+        b = ListCard(list_id=lst["id"], position=1, raw_name="#004 Charmander", display_name="Charmander", resolution_status="ambiguous",
+                     candidates=[{"card_id": "sv3pt5-4", "name": "Charmander"}])
+        s.add_all([a, b])
+        await s.commit()
+        ids = [a.id, b.id]
+
+    async def structured(resolved, system, parts, schema):
+        assert "item_id=" in parts[0]
+        return providers.Reply(parsed=PendingChoices(choices=[
+            PendingChoice(item_id=ids[0], candidate_id="sv3pt5-1", confidence="alta", reason="número bate"),
+            PendingChoice(item_id=ids[1], candidate_id="inventada-99", confidence="alta", reason="?"),
+            PendingChoice(item_id=999, candidate_id="x", confidence="alta"),
+        ]))
+
+    monkeypatch.setattr(providers, "structured", structured)
+    await admin.post("/api/admin/ai/credentials", json={"provider": "google", "label": "G", "key": KEY})
+    r = await admin.post("/api/ai/pending/suggest", json={"item_ids": ids})
+    assert r.status_code == 200, r.text
+    got = {s["item_id"]: s for s in r.json()["suggestions"]}
+    assert got[ids[0]]["candidate_id"] == "sv3pt5-1"
+    assert got[ids[1]]["candidate_id"] is None and set(got) == set(ids)
+
+    other = await create_user(admin, make_client, "caio@example.com")
+    assert (await other.post("/api/ai/pending/suggest", json={"item_ids": ids})).status_code == 404

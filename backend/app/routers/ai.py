@@ -13,7 +13,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import pipelines
 from ..ai import providers
+from ..ai.building import (
+    BUILD_PROMPT,
+    PENDING_PROMPT,
+    CatalogFilter,
+    PendingChoices,
+    catalog_context,
+    owned_in,
+    pending_payload,
+    run_filter,
+)
 from ..ai.client import generate, used_today, user_limit
 from ..ai.config import (
     DEFAULT_MODELS,
@@ -30,11 +41,13 @@ from ..ai.config import (
 )
 from ..ai.errors import PROVIDER_NAME, AiUnavailable
 from ..ai.importing import IMPORT_PROMPT, MAX_TEXT_CHARS, Extraction, file_parts, to_raw_items
-from ..auth import current_user, require_admin
+from ..auth import current_user, get_my_card, get_my_list, require_admin
 from ..db import get_session
-from ..importer import preview_items
-from ..models import AiCredential, AiUsage, User
+from ..importer import create_list, preview_items
+from ..models import AiCredential, AiUsage, CatalogCard, User
 from ..resolver import ResolveContext
+from .catalog import catalog_results
+from .lists import add_catalog_card, check_collection_link
 
 router = APIRouter(tags=["ai"])
 
@@ -84,6 +97,87 @@ async def ai_import(text: str = Form(""), file: UploadFile | None = File(None), 
         "ai_warnings": extraction.warnings,
         **preview_items(raw_items, ctx),
     }
+
+
+# ---------- F11: montar lista, completar coleção, pendências ----------
+
+
+class BuildIn(BaseModel):
+    prompt: str = Field(min_length=3, max_length=2000)
+    collection_id: int | None = None  # completar coleção: tira o que ela já tem
+
+
+@router.post("/api/ai/build/preview")
+async def build_preview(body: BuildIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    collection = None
+    if body.collection_id is not None:
+        collection = await get_my_list(session, user, body.collection_id)
+        if collection.kind != "collection":
+            raise HTTPException(422, "A lista escolhida não é uma coleção.")
+    parts: list[providers.Part] = [await catalog_context(session), f"Pedido do usuário:\n{body.prompt.strip()}"]
+    flt = await generate(session, user, "build_list", BUILD_PROMPT, parts, CatalogFilter)
+    exclude = await owned_in(session, collection.id) if collection else None
+    rows, truncated = await run_filter(session, flt, exclude)
+    name = flt.list_name.strip() or "Lista montada pela IA"
+    if collection and not flt.list_name.strip():
+        name = f"Falta para {collection.name}"
+    return {
+        "filter": flt.model_dump(exclude={"list_name", "kind", "explanation"}),
+        "explanation": flt.explanation,
+        "list_name": name[:120],
+        "kind": "wishlist" if collection else flt.kind,
+        "collection": {"id": collection.id, "name": collection.name, "owned": len(exclude or ())} if collection else None,
+        "cards": await catalog_results(session, rows),
+        "truncated": truncated,
+    }
+
+
+class BuildCommit(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["wishlist", "custom", "priority", "collection"] = "wishlist"
+    collection_id: int | None = None
+    card_ids: list[str] = Field(min_length=1, max_length=1000)
+
+
+@router.post("/api/ai/build/commit")
+async def build_commit(body: BuildCommit, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    """Cria a lista com as cartas que o usuário confirmou na prévia (sem nova chamada à IA)."""
+    await check_collection_link(session, user, body.kind, body.collection_id)
+    cards = {c.id: c for c in (await session.scalars(select(CatalogCard).where(CatalogCard.id.in_(body.card_ids)))).all()}
+    if not cards:
+        raise HTTPException(422, "Nenhuma das cartas está no catálogo.")
+    lst = await create_list(session, user.id, body.name.strip(), body.kind, source_file="IA: montar lista")
+    lst.collection_id = body.collection_id
+    seen: set[str] = set()
+    for card_id in body.card_ids:
+        if card_id in cards and card_id not in seen:
+            seen.add(card_id)
+            await add_catalog_card(session, lst, cards[card_id])
+    await session.commit()
+    pipelines.start("resolve", {"list_ids": [lst.id], "added": len(seen)})  # baixa imagens e detalhes em segundo plano
+    return {"list_id": lst.id, "added": len(seen)}
+
+
+class PendingIn(BaseModel):
+    item_ids: list[int] = Field(min_length=1, max_length=25)
+
+
+@router.post("/api/ai/pending/suggest")
+async def pending_suggest(body: PendingIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    """A IA escolhe entre as sugestões já encontradas; o usuário confirma pela rota de sempre (/api/cards/{id}/resolve)."""
+    items = [await get_my_card(session, user, i) for i in dict.fromkeys(body.item_ids)]
+    items = [it for it in items if it.candidates]
+    if not items:
+        raise HTTPException(422, "Estas cartas não têm sugestões para a IA comparar. Use “Outras opções”.")
+    result = await generate(session, user, "pending", PENDING_PROMPT, [pending_payload(items)], PendingChoices)
+    valid = {it.id: {str(c.get("card_id")) for c in (it.candidates or [])[:6]} for it in items}
+    suggestions = []
+    for choice in result.choices:
+        if choice.item_id in valid:
+            ok = choice.candidate_id in valid[choice.item_id]
+            suggestions.append({"item_id": choice.item_id, "candidate_id": choice.candidate_id if ok else None,
+                                "confidence": choice.confidence if ok else "baixa", "reason": choice.reason})
+    return {"suggestions": suggestions}
 
 
 # ---------- administrador ----------

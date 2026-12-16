@@ -1,16 +1,24 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowLeftRight, CheckCheck, Inbox, Loader2, RefreshCw, Wand2 } from "lucide-react";
+import { ArrowLeftRight, CheckCheck, Inbox, Loader2, RefreshCw, Sparkles, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { ArtPicker } from "@/components/ArtPicker";
 import { CardImage } from "@/components/CardImage";
+import { AiAvailability, DataNotice } from "@/components/data/AiImport";
 import { useToast } from "@/components/Toast";
 import { api, patchCard, startJob } from "@/lib/api";
 import { RESOLUTION_LABEL, dex } from "@/lib/format";
-import type { Candidate, Card, SetInfo } from "@/lib/types";
+import type { AiStatus, Candidate, Card, SetInfo } from "@/lib/types";
+
+interface AiSuggestion {
+  item_id: number;
+  candidate_id: string | null;
+  confidence: "alta" | "media" | "baixa";
+  reason: string;
+}
 
 interface Unmapped {
   alias: string;
@@ -27,12 +35,18 @@ export default function PendingPage() {
   const [focus, setFocus] = useState(0);
   const [picking, setPicking] = useState<Card | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
+  const { data: aiStatus, mutate: mutateAi } = useSWR<AiStatus>("/api/ai/status");
+  const [ai, setAi] = useState<Record<number, AiSuggestion>>({});
+  const [asking, setAsking] = useState(false);
 
   const list = useMemo(() => items ?? [], [items]);
   const current = list[Math.min(focus, Math.max(list.length - 1, 0))];
 
   const done = (id: number) => {
-    mutate(list.filter((c) => c.id !== id), { revalidate: false });
+    mutate(
+      list.filter((c) => c.id !== id),
+      { revalidate: false },
+    );
     globalMutate("/api/stats");
     globalMutate("/api/lists");
   };
@@ -47,6 +61,26 @@ export default function PendingPage() {
       toast((e as Error).message, "error");
     } finally {
       setBusy(null);
+    }
+  };
+
+  const askAi = async () => {
+    const ids = list
+      .filter((c) => c.candidates?.length && !ai[c.id])
+      .slice(0, 25)
+      .map((c) => c.id);
+    if (!ids.length) return toast("Não há cartas com sugestões para a IA comparar.", "info");
+    setAsking(true);
+    try {
+      const r = await api<{ suggestions: AiSuggestion[] }>("/api/ai/pending/suggest", { method: "POST", json: { item_ids: ids } });
+      setAi((cur) => ({ ...cur, ...Object.fromEntries(r.suggestions.map((s) => [s.item_id, s])) }));
+      const found = r.suggestions.filter((s) => s.candidate_id).length;
+      toast(`A IA sugeriu ${found} de ${ids.length} cartas. Confira e aceite.`, "info");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setAsking(false);
+      mutateAi();
     }
   };
 
@@ -91,16 +125,34 @@ export default function PendingPage() {
             Cartas que o sistema não identificou sozinho. Escolha a sugestão certa e a imagem e os preços são baixados na hora.
           </p>
         </div>
-        <button
-          className="btn"
-          onClick={async () => {
-            await startJob("retry");
-            toast("Tentando resolver de novo em segundo plano…", "info");
-          }}
-        >
-          <RefreshCw className="h-3.5 w-3.5" /> Tentar de novo
-        </button>
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex gap-2">
+            <button
+              className="btn"
+              disabled={asking || !aiStatus?.features.pending?.ready || aiStatus.remaining <= 0 || !list.length}
+              onClick={askAi}
+              title="A IA compara cada carta com as sugestões e indica a mais provável (até 25 por vez)"
+            >
+              {asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Sugerir com IA
+            </button>
+            <button
+              className="btn"
+              onClick={async () => {
+                await startJob("retry");
+                toast("Tentando resolver de novo em segundo plano…", "info");
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Tentar de novo
+            </button>
+          </div>
+          <AiAvailability status={aiStatus} feature="pending" />
+        </div>
       </header>
+      {Object.keys(ai).length > 0 && (
+        <div className="mb-4">
+          <DataNotice status={aiStatus} feature="pending" />
+        </div>
+      )}
 
       {!!unmapped?.length && (
         <section className="panel mb-6 p-4">
@@ -141,8 +193,8 @@ export default function PendingPage() {
 
       {list.length > 0 && (
         <p className="mb-3 text-[12px] text-zinc-400">
-          {list.length} cartas · <span className="kbd">J</span>/<span className="kbd">K</span> navegar · <span className="kbd">1</span>–<span className="kbd">6</span> escolher ·{" "}
-          <span className="kbd">Enter</span> 1ª sugestão · <span className="kbd">O</span> outras opções
+          {list.length} cartas · <span className="kbd">J</span>/<span className="kbd">K</span> navegar · <span className="kbd">1</span>–
+          <span className="kbd">6</span> escolher · <span className="kbd">Enter</span> 1ª sugestão · <span className="kbd">O</span> outras opções
         </p>
       )}
       <div className="space-y-3">
@@ -173,12 +225,37 @@ export default function PendingPage() {
                 <button className="btn h-7" onClick={() => setPicking(c)}>
                   <ArrowLeftRight className="h-3.5 w-3.5" /> Outras opções
                 </button>
-                <button className="btn btn-ghost h-7" onClick={() => markReviewed(c)} title="Sem equivalente no catálogo (ex.: carta chinesa). Você pode enviar uma imagem própria no painel da carta.">
+                <button
+                  className="btn btn-ghost h-7"
+                  onClick={() => markReviewed(c)}
+                  title="Sem equivalente no catálogo (ex.: carta chinesa). Você pode enviar uma imagem própria no painel da carta."
+                >
                   Marcar conferida
                 </button>
               </div>
             </div>
             <div className="min-w-0 flex-1">
+              {ai[c.id] && (
+                <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px]">
+                  <Sparkles className="h-3.5 w-3.5 text-accent-500" />
+                  <span className="text-zinc-600 dark:text-zinc-300">
+                    {ai[c.id].candidate_id ? `IA (confiança ${ai[c.id].confidence}): ` : "IA: nenhuma sugestão bate. "}
+                    {ai[c.id].reason}
+                  </span>
+                  {ai[c.id].candidate_id && (
+                    <button
+                      className="btn btn-primary h-7"
+                      disabled={busy === c.id}
+                      onClick={() => {
+                        const cand = c.candidates?.find((x) => x.card_id === ai[c.id].candidate_id);
+                        if (cand) choose(c, cand);
+                      }}
+                    >
+                      Aceitar sugestão
+                    </button>
+                  )}
+                </div>
+              )}
               {c.candidates?.length ? (
                 <div className="flex gap-3 overflow-x-auto pb-1">
                   {c.candidates.slice(0, 6).map((cand, k) => (
@@ -186,12 +263,21 @@ export default function PendingPage() {
                       key={cand.card_id}
                       disabled={busy === c.id}
                       onClick={() => choose(c, cand)}
-                      className="group w-[104px] shrink-0 rounded-lg p-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      className={clsx(
+                        "group w-[104px] shrink-0 rounded-lg p-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800",
+                        ai[c.id]?.candidate_id === cand.card_id && "ring-2 ring-accent-500",
+                      )}
                     >
                       <div className="card-frame">
                         {cand.image ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={cand.image} alt="" loading="lazy" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+                          <img
+                            src={cand.image}
+                            alt=""
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                            onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                          />
                         ) : (
                           <div className="flex h-full items-center justify-center text-[10px] text-zinc-400">sem imagem</div>
                         )}
