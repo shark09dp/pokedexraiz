@@ -1,9 +1,11 @@
 # Produção: docker compose -f compose.yaml -f compose.prod.yaml up -d
-# Exige no .env: SITE_ADDRESS=seu.dominio.com, PUBLIC_URL=https://seu.dominio.com, SECRET_KEY e POSTGRES_PASSWORD fortes.
+# Exige no .env: SITE_ADDRESS=seu.dominio.com, PUBLIC_URL=https://seu.dominio.com, SECRET_KEY, SETUP_CODE e POSTGRES_PASSWORD fortes.
+# O backend recusa subir em produção sem COOKIE_SECURE=true, SECRET_KEY (32+) e SETUP_CODE (8+).
 services:
   backend:
     environment:
       APP_ENV: production
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
   proxy:
     ports:
       - "80:80"

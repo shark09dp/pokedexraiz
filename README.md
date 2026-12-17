@@ -20,7 +20,9 @@ Na primeira subida o backend, sozinho:
 
 O andamento aparece no rodapé do menu lateral. Depois disso, listas, fichário, tabela e impressão funcionam offline.
 
-Configuração por `.env` (veja `.env.example`): `BIND_ADDR` (127.0.0.1 = só este PC; 0.0.0.0 = rede local), `HTTP_PORT` (80), `APP_PORT` (3010), `BACKEND_PORT` (8010), `SEED_DIR` (`./data/seed`), `IMAGE_TAG`.
+**Primeiro acesso:** a tela de login pede nome, e-mail e senha e cria a conta de **administrador**, que fica com as listas que já estavam no sistema. Não há cadastro aberto: os demais usuários são criados pelo administrador em **Admin**, com uma senha provisória que a pessoa troca no primeiro login. Cada usuário vê só as próprias listas; o catálogo e o cache de imagens são compartilhados. Em produção, o primeiro acesso exige o `SETUP_CODE` do `.env`.
+
+Configuração por `.env` (veja `.env.example`): `BIND_ADDR` (127.0.0.1 = só este PC; 0.0.0.0 = rede local), `HTTP_PORT` (80), `APP_PORT` (3010), `BACKEND_PORT` (8010), `SEED_DIR` (`./data/seed`), `IMAGE_TAG`, `SECRET_KEY` (assina as sessões), `SETUP_CODE`, `COOKIE_SECURE`, `SESSION_HOURS` e, como reserva da IA, `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`.
 
 ## Ambientes e deploy
 
@@ -54,19 +56,29 @@ docker compose exec -T backup sh -c "dropdb --if-exists pokedex_restaurado; crea
 |---|---|
 | **Minhas Listas** | Visão geral, com progresso "Tenho X/Y" e o valor que falta comprar |
 | **Lista** | Fichário (3×3 ou 4×3, páginas espelhadas, ←/→) ou Tabela (ordenação, edição inline, seleção em lote). Arrastar e soltar reordena. Filtros: Tenho / Falta / Para imprimir / A conferir, coleção, variante, faixa da Pokédex e faixa de preço |
-| **Painel da carta** | Tenho/Falta, imprimir, preços mín/médio/máx, preço pago, preços online (Cardmarket €, TCGplayer US$), "tenho hoje", notas, trocar arte, enviar imagem ou URL, copiar ou mover entre listas. Atalhos `T`, `P`, `J`/`K` |
-| **Pendências** | Cartas que o sistema não identificou sozinho, com sugestões numeradas (`1`–`6`, `Enter`), mapeamento de setIds desconhecidos e "Marcar conferida" |
+| **Painel da carta** | Tenho/Falta, **Comprei**, imprimir, preços mín/médio/máx, preço pago, preços online (Cardmarket €, TCGplayer US$), detalhes da cópia (nas coleções), "tenho hoje", notas, trocar arte, enviar imagem ou URL, copiar ou mover entre listas. Atalhos `T`, `P`, `J`/`K` |
+| **Pendências** | Cartas que o sistema não identificou sozinho, com sugestões numeradas (`1`–`6`, `Enter`), mapeamento de setIds desconhecidos e "Marcar conferida". **Sugerir com IA** compara até 25 cartas com as sugestões e indica a mais provável; você aceita uma a uma |
+| **Montar com IA** | Descreva a lista ("todas as IR da 151", "Eevee e evoluções japonesas") e a IA busca as cartas no catálogo local; em **Completar coleção**, mostra só o que a coleção escolhida ainda não tem e cria uma lista de desejos ligada a ela. Você marca o que entra antes de criar |
+| **Assistente** | Pergunte sobre suas listas e o catálogo ("quais Charizard eu tenho?", "quanto falta na lista X?"). Ele consulta com ferramentas e, para adicionar cartas ou criar listas, **propõe**: nada muda até você clicar em Confirmar |
 | **Explorador** | Busca no catálogo local (nome, `#106`, `094/202`, coleção) e "Adicionar à lista" |
 | **Estúdio de Impressão** | A4 com 4/6/8/9/12/16 cartas. O 3×3 sai no **tamanho real 63×88 mm**. Espaçamento, margem, marcas de corte, linha tracejada, rodapé e presets. Ctrl+P ou **PDF** (ReportLab) |
-| **Importar & Dados** | Importar JSON com preview, reimportar a pasta seed, sincronizar catálogo, imagens e preços, backup e restauração |
+| **Estúdio de Impressão → Fotos** | Abra uma pasta do computador (ou arraste) e imprima qualquer foto em A4 ou gere PDF em 300 dpi. 76 estilos prontos em 9 grupos: **Ímãs de geladeira** (quadrado, retangular, mini, grande, redondo, coração, hexágono, moldura colorida, moldura clássica, mini Polaroid, com legenda, selo postal, 4 fotos), **Instantâneas** (Polaroid, Polaroid com fita, Instax Mini, Square e Wide), **Montagens** (10×15 com 2 ou 4 fotos, destaque + 3, tira de filme, cabine de fotos, folha A4 com 9 fotos, destaque + 4, mosaico, com título e mural de Polaroids), **Álbuns** (páginas A4 clássica com cantoneiras, página preta, scrapbook kraft com fita, moderno, viagem, bebê, círculos e revista; A4 deitado com panorama ou galeria escura; quadrado 20×20 com 4, 9 ou destaque; quadrado 14×14 e meia folha 14×20, duas por folha), **Álbuns temáticos** (formatura, casamento, alianças, aniversário, aniversário infantil, 15 anos, chá de bebê/batizado, Natal, Ano Novo, Dia das Mães, Dia dos Pais, Dia dos Namorados, festa junina, Páscoa e pet, com enfeites desenhados: capelos, alianças, balões, confete, bandeirinhas, corações, estrelas, flores, flocos de neve, ovinhos e patinhas), **Retrô e efeitos**, **Adesivos** (redondo, oval, coração, estrela, com contorno), **Revelação e documentos** (10×15, 13×18, 3×4) e **Cartas e papelaria** (Carta TCG, postal, marcador, folha de contato). Nas montagens e álbuns, as fotos entram na ordem da lista; dá para trocar o título da página, a estampa do fundo e ligar cantoneiras, fita, sombra e legenda em cada foto. A linha de corte acompanha a forma da peça. Efeitos (P&B, sépia, vintage, anos 70, lomo...), granulado, vinheta, moldura, legenda manuscrita, enquadramento por arrasto, zoom, giro, cópias e "meus estilos". Aceita JPG, PNG, WEBP e HEIC |
+| **Importar & Dados** | Importar JSON com preview; **Importar com IA**: cole uma lista em qualquer formato ou envie planilha (CSV/XLSX), print, foto ou PDF, e confira o resultado antes de importar; baixar imagens, backup e restauração das suas listas. O administrador também reimporta a pasta seed e sincroniza catálogo e preços |
+| **Minha conta** | Trocar a senha (encerra as outras sessões) e sair |
+| **Admin** | Só administradores: criar usuários (senha provisória exibida uma vez), mudar papel, desativar, gerar nova senha provisória, encerrar sessões e excluir contas. O último administrador ativo não pode ser rebaixado nem removido. Aba **IA**: chaves (Gemini/Claude), provedor e modelo por recurso, limite diário, pausa geral. Aba **Uso**: chamadas, erros e tokens por usuário, recurso e modelo |
 
 `Ctrl+K` abre a paleta de comandos (navegação e busca em todas as listas).
 
 ## Regras importantes
 
-- **"Tenho"** vem das listas do tipo *Coleção* (a "Coleção Atual"). Em qualquer outra lista, a carta mostra "Tenho" se ela estiver na coleção. Marcar uma carta como adquirida numa wishlist já a adiciona à coleção.
+- **IA:** o administrador escolhe, por recurso, o provedor (Google Gemini ou Anthropic Claude), o modelo e a chave. As chaves ficam **criptografadas no banco** (derivadas do `SECRET_KEY`: se ele mudar, cadastre as chaves de novo) e nunca voltam pela API; sem chave cadastrada, vale a do `.env`. Não há troca automática de chave. Toda chamada fica registrada (usuário, recurso, modelo, versão do prompt, tokens, duração, erro). Cada usuário tem um limite diário (geral ou próprio). A IA só propõe: nada é gravado sem você confirmar. **Plano gratuito do Gemini:** o Google pode usar o conteúdo enviado para melhorar os produtos dele; as telas de envio avisam.
+
+- **Coleções e desejos:** você pode ter várias listas do tipo *Coleção* (por exemplo Principal, Retrô, Iniciais Kanto). Cada carta de uma coleção é **uma cópia física**, com estado (NM a DMG), idioma, acabamento, graduação, data e local da compra e preço pago; "Mais uma cópia" duplica a linha. Uma lista de desejos pode ser **ligada a uma coleção** (Editar lista → Coleção ligada).
+- **"Tenho"** numa lista de desejos ligada conta só a coleção ligada; sem ligação, conta qualquer coleção sua. O painel da carta mostra quantas cópias você tem.
+- **"Comprei"** (no painel de uma carta de desejos) registra a compra: uma cópia nova entra na coleção ligada (ou na que você escolher) com preço, data, local, estado e idioma, e o desejo fica como conquistado. Marcar "Tenho" sem detalhes continua funcionando como antes.
 - **Imagens:** primeiro TCGdex PT (`high.png`), depois TCGdex EN/JA, depois PokemonTCG Data (`_hires.png`) e por fim Limitless TCG (promos MEP/SVP e coleções japonesas); se nada existir, você envia a imagem.
 - **Cartas japonesas:** o catálogo japonês do TCGdex entra com ids `ja-<coleção>-<número>` (ex.: `ja-M6a-114`) e nomes traduzidos para inglês pela tabela de espécies da PokeAPI. Ele só é usado na identificação automática de cartas marcadas como japonesas ("japonesa", "jp" ou um apelido terminado em `-ja`); no seletor de arte e no Explorador aparecem com o selo JP.
+- **Fotos do estúdio** ficam em `data/photo-sessions/`, separadas por usuário, e são apagadas sozinhas em 24 horas (ou ao fechar a sessão). Não entram no banco nem no backup.
 - **Preços online** ficam em EUR/USD, sem conversão. Os seus preços em R$ nunca são sobrescritos.
 - **Segurança da identificação:** se o `dexId` oficial da carta não bater com o `#NNN` do seu nome, a carta volta para Pendências em vez de ficar errada.
 - **Reimportar** um JSON alterado só *acrescenta* as cartas novas; suas edições continuam como estão.
@@ -82,12 +94,15 @@ scripts/             atualização automática do develop (Windows)
 .github/workflows/   CI, imagens (GHCR) e deploy de produção
 backend/app/         parser.py (formato do nome) · catalog.py (sincronização + apelidos de coleção)
                      resolver.py (carta → catálogo → imagem) · printing.py (layout A4 + PDF)
-                     routers/ (API REST) · alembic/ (migrações)
+                     photos.py + photo_ornaments.py + photo_sessions.py (estúdio de fotos: estilos, efeitos, enfeites dos temas, PDF, sessões de 24 h)
+                     ai/ (provedores, configuração, prompts, chamada única) · routers/ (API REST) · alembic/ (migrações)
 backend/tests/       testes do parser, incluindo todos os nomes reais de data/seed (pulado no CI, onde a pasta não existe)
 frontend/            app/ (telas) · components/ · lib/
-data/                fora do git: seed/ (seus JSONs) · images/ (cache sha256 + print/) · backups/ · logs/
+data/                fora do git: seed/ (seus JSONs) · images/ (cache sha256 + print/) · photo-sessions/ (fotos do estúdio, 24 h) · backups/ · logs/
 ```
 
 Testes: `docker compose run --rm -v ./backend/tests:/app/tests -v ./data/seed:/seed:ro backend sh -c "pip install -q pytest && pytest -q tests"` · Lint: `cd backend && ruff check .`
+
+Os testes de API usam um banco próprio, `pokedex_test`, recriado a cada execução no mesmo PostgreSQL: os dados reais não são tocados. Sem PostgreSQL acessível, eles são pulados.
 
 Mapeamento de setIds: os apelidos especiais (`sittg`, `czgg`, `artg`, `lortg`, `tr`, `ex1`, `g1`…) estão em `backend/app/catalog.py` (`SEED_ALIASES`). Os outros resolvem automaticamente pelo código oficial da coleção. Você também pode mapear pela tela **Pendências**.

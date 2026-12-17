@@ -1,5 +1,6 @@
 export type ListKind = "collection" | "wishlist" | "priority" | "substitution" | "custom";
 export type CardStatus = "owned" | "wanted";
+export type Condition = "NM" | "LP" | "MP" | "HP" | "DMG";
 export type ResolutionStatus = "pending" | "resolved" | "ambiguous" | "not_found" | "manual";
 
 export interface ListSummary {
@@ -10,6 +11,7 @@ export interface ListSummary {
   icon: string | null;
   color: string | null;
   description: string | null;
+  collection_id: number | null;
   position: number;
   source_file: string | null;
   count: number;
@@ -57,6 +59,15 @@ export interface Card {
   status: CardStatus;
   to_print: boolean;
   in_collection: boolean;
+  /** cópias na(s) coleção(ões) que valem para esta lista */
+  copies: number;
+  condition: Condition | null;
+  language: string | null;
+  finish: string | null;
+  grade_company: string | null;
+  grade: string | null;
+  acquired_at: string | null;
+  acquired_from: string | null;
   price_min: number | null;
   price_avg: number | null;
   price_max: number | null;
@@ -182,6 +193,7 @@ export interface PrintLayout {
   per_page: number;
   slots: { x: number; y: number }[];
   marks: { x1: number; y1: number; x2: number; y2: number }[];
+  outline: [number, number][];
   warnings: string[];
 }
 
@@ -193,4 +205,192 @@ export interface Stats {
   catalog_cards: number;
   images: number;
   last_sync: string | null;
+}
+
+export interface Me {
+  id: number;
+  name: string;
+  email: string;
+  role: "admin" | "user";
+  must_change_password: boolean;
+}
+
+export interface AdminUser {
+  id: number;
+  name: string;
+  email: string;
+  role: "admin" | "user";
+  is_active: boolean;
+  must_change_password: boolean;
+  ai_daily_limit: number | null;
+  last_login_at: string | null;
+  created_at: string | null;
+  lists: number;
+  cards: number;
+  temporary_password?: string;
+}
+
+export type AiProvider = "google" | "anthropic";
+
+export interface AiFeatureConfig {
+  provider: AiProvider;
+  model: string;
+  credential_id: number | null;
+}
+
+export interface AiConfig {
+  paused: boolean;
+  daily_limit: number;
+  features: Record<string, AiFeatureConfig>;
+}
+
+export interface AiCredential {
+  id: number;
+  provider: AiProvider;
+  label: string;
+  key_hint: string;
+  status: "untested" | "ok" | "error";
+  status_message: string | null;
+  last_tested_at: string | null;
+  created_at: string | null;
+}
+
+export interface AiAdmin {
+  config: AiConfig;
+  features: Record<string, string>;
+  providers: Record<AiProvider, { name: string; default_model: string; suggestions: string[]; env_key: boolean }>;
+  credentials: AiCredential[];
+}
+
+export interface AiUsageRow {
+  calls: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  user_id?: number | null;
+  name?: string;
+  feature?: string;
+  provider?: string;
+  model?: string;
+}
+
+export interface AiUsage {
+  days: number;
+  totals: AiUsageRow;
+  by_user: AiUsageRow[];
+  by_feature: AiUsageRow[];
+  by_model: AiUsageRow[];
+  recent_errors: { created_at: string; user: string; feature: string; provider: string; model: string; reason: string | null; code: number | null }[];
+}
+
+export interface AiStatus {
+  paused: boolean;
+  daily_limit: number;
+  used_today: number;
+  remaining: number;
+  features: Record<string, { provider: AiProvider; provider_name: string; data_notice: boolean; ready: boolean; problem: string | null }>;
+}
+
+export type PhotoFilter = "none" | "vivid" | "bw" | "sepia" | "vintage" | "seventies" | "lomo" | "warm" | "cool" | "high_contrast";
+
+export type PhotoOrnament =
+  | "none"
+  | "confetti"
+  | "balloons"
+  | "hearts"
+  | "rings"
+  | "cap"
+  | "stars"
+  | "snow"
+  | "bunting"
+  | "paws"
+  | "flowers"
+  | "eggs";
+
+export interface PhotoCell {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  angle: number;
+}
+
+/** Campos marcados como opcionais podem faltar em estilos salvos antes dos grupos e das montagens. */
+export interface PhotoStyle {
+  id: string;
+  group?: string;
+  name: string;
+  description: string;
+  width_mm: number;
+  height_mm: number;
+  shape: "rect" | "rounded" | "circle" | "heart" | "hexagon" | "star" | "stamp";
+  corner_mm: number;
+  frame_top: number;
+  frame_right: number;
+  frame_bottom: number;
+  frame_left: number;
+  frame_color: string;
+  pattern?: "none" | "dots" | "grid" | "stripes";
+  pattern_color?: string;
+  ornament?: PhotoOrnament;
+  ornament_colors?: string[];
+  ornament_density?: number;
+  outline_mm?: number;
+  outline_color?: string;
+  inner_line_mm?: number;
+  inner_line_color?: string;
+  decor?: "none" | "film" | "tape";
+  fit: "cover" | "contain";
+  filter: PhotoFilter;
+  grain: number;
+  vignette: number;
+  caption: "none" | "text" | "filename" | "title";
+  title_text?: string;
+  caption_font: "hand" | "sans" | "serif";
+  caption_size_mm: number;
+  caption_color: string;
+  photos_per_piece: number;
+  cells?: PhotoCell[];
+  cell_shape?: "rect" | "rounded" | "circle";
+  cell_border_mm?: number;
+  cell_border_bottom_mm?: number;
+  cell_border_color?: string;
+  cell_shadow?: boolean;
+  cell_captions?: boolean;
+  cell_corners?: boolean;
+  cell_corner_color?: string;
+  cell_tape?: boolean;
+  cell_gap_mm: number;
+  gap_mm: number;
+  margin_mm: number;
+  cut: "marks" | "lines" | "none";
+  rotate_to_fit: boolean;
+  per_page?: number;
+}
+
+export interface PhotoItem {
+  photo_id: string;
+  copies: number;
+  rotate: 0 | 90 | 180 | 270;
+  zoom: number;
+  offset_x: number;
+  offset_y: number;
+  caption: string;
+}
+
+export interface PhotoMeta {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+}
+
+export interface PhotoLayout {
+  piece: { width: number; height: number };
+  rotated: boolean;
+  per_page: number;
+  slots: { x: number; y: number }[];
+  marks: { x1: number; y1: number; x2: number; y2: number }[];
+  outline: [number, number][];
+  warnings: string[];
 }

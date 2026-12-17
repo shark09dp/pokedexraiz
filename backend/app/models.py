@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -18,6 +19,72 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
+
+
+class User(Base):
+    """Conta de acesso. Não há cadastro aberto: o primeiro acesso cria o administrador."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(10), default="user", server_default="user")  # admin|user
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Senha provisória: até trocar, a pessoa só consegue trocar a senha.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Sobe para encerrar todas as sessões abertas.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Chamadas de IA por dia; vazio = o limite geral definido pelo administrador.
+    ai_daily_limit: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AppSetting(Base):
+    """Configurações gerais que o administrador muda pela tela (valor em JSON)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB)
+
+
+class AiCredential(Base):
+    """Chave de API de um provedor de IA. A chave só é guardada criptografada e nunca volta pela API."""
+
+    __tablename__ = "ai_credentials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))  # google|anthropic
+    label: Mapped[str] = mapped_column(String(80))
+    encrypted_key: Mapped[str] = mapped_column(Text)
+    key_hint: Mapped[str] = mapped_column(String(4))
+    status: Mapped[str] = mapped_column(String(20), default="untested", server_default="untested")
+    status_message: Mapped[str | None] = mapped_column(String(300))
+    last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AiUsage(Base):
+    """Uma linha por chamada à IA, com ou sem sucesso."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    feature: Mapped[str] = mapped_column(String(30))
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(80))
+    prompt_version: Mapped[str] = mapped_column(String(40))
+    success: Mapped[bool] = mapped_column(Boolean)
+    error_reason: Mapped[str | None] = mapped_column(String(30))
+    error_code: Mapped[int | None] = mapped_column(Integer)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
 
 class Set(Base):
@@ -94,10 +161,14 @@ class CardList(Base):
     __tablename__ = "card_lists"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Vazio só antes do primeiro acesso (seed); o administrador criado no primeiro acesso assume.
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(140), unique=True)
     description: Mapped[str | None] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(20), default="custom")  # collection|wishlist|priority|substitution|custom
+    # Listas que não são coleção podem apontar para a coleção que alimentam ("Tenho" e "Comprei" usam esta).
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey("card_lists.id", ondelete="SET NULL"))
     icon: Mapped[str | None] = mapped_column(String(40))
     color: Mapped[str | None] = mapped_column(String(20))
     position: Mapped[int] = mapped_column(Integer, default=0)
@@ -149,6 +220,15 @@ class ListCard(Base):
     owned_ref_id: Mapped[int | None] = mapped_column(ForeignKey("cards.id", ondelete="SET NULL"))
     custom_image_id: Mapped[str | None] = mapped_column(ForeignKey("images.id", ondelete="SET NULL"))
 
+    # Detalhes da cópia física (numa coleção, cada linha é uma cópia).
+    condition: Mapped[str | None] = mapped_column(String(10))  # NM|LP|MP|HP|DMG
+    language: Mapped[str | None] = mapped_column(String(10))  # pt|en|ja|...
+    finish: Mapped[str | None] = mapped_column(String(20))  # normal|holo|reverse|...
+    grade_company: Mapped[str | None] = mapped_column(String(20))
+    grade: Mapped[str | None] = mapped_column(String(10))
+    acquired_at: Mapped[date | None] = mapped_column(Date)
+    acquired_from: Mapped[str | None] = mapped_column(String(120))
+
     resolution_status: Mapped[str] = mapped_column(String(20), default="pending")
     # pending|resolved|ambiguous|not_found|manual
     confidence: Mapped[float | None] = mapped_column(Float)
@@ -168,7 +248,9 @@ class PrintPreset(Base):
     __tablename__ = "print_presets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(20), default="cards", server_default="cards")  # cards|photos
     config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -177,6 +259,7 @@ class ImportRun(Base):
     __tablename__ = "import_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     file_name: Mapped[str] = mapped_column(String(200))
     file_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     source: Mapped[str] = mapped_column(String(20), default="upload")  # seed|upload|backup

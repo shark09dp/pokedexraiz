@@ -22,15 +22,16 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 
 ### Mapa
 ```
-backend/app/{main.py, config.py, models.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, routers/}
+backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_ornaments.py, photo_sessions.py, fonts/, routers/}
+backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11), assistant.py (F12: ferramentas de leitura + propostas)
 backend/alembic/versions/   migrações
-backend/tests/              pytest
+backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
 frontend/{app/, components/, lib/}
 compose.yaml + compose.override.yaml (develop) + compose.prod.yaml (produção)
 deploy/                     Caddyfile, backup.sh
 scripts/                    update-develop.ps1, register-auto-update.ps1
 .github/workflows/          ci.yml, images.yml, deploy-production.yml
-data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backups/, logs/
+data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-sessions/ (fotos do estúdio, apagadas em 24 h), backups/, logs/
 ```
 
 ---
@@ -56,15 +57,21 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 ### Usuários (F7+, padrão SmartPost)
 6. Sem cadastro aberto: o primeiro acesso cria o administrador (em produção exige `SETUP_CODE`); os demais são criados pelo administrador com senha provisória de troca obrigatória.
 7. Sessão em cookie httpOnly `SameSite=Strict` (JWT HS256 com marca da senha e `token_version`); `Secure` em produção. Desativar, trocar papel ou redefinir senha derruba as sessões. Limite de 5 tentativas de login por 15 min.
-8. A autorização é do servidor (`current_user`, `require_admin`); esconder menu não protege. Todo dado de usuário filtrado pelo dono; recurso alheio responde 404. O último administrador não pode ser removido nem rebaixado.
+8. A autorização é do servidor (`current_user`, `require_admin` em `auth.py`); esconder menu não protege. Todo dado de usuário filtrado pelo dono (`owner_id` em listas, presets e importações; cartas pelo dono da lista, com `get_my_list`/`get_my_card`/`my_list_ids`); recurso alheio responde 404. Catálogo, apelidos de coleção e cache de imagens são compartilhados. O último administrador não pode ser removido nem rebaixado.
 9. Produção (`APP_ENV=production`) recusa subir sem `COOKIE_SECURE`, `SECRET_KEY` forte e `SETUP_CODE`.
 
 ### IA (F9+, padrão SmartPost generalizado para vários provedores)
 10. Um único ponto resolve provedor, modelo e chave por recurso (configuração do administrador; chave criptografada no banco, com reserva no `.env`). Troca de chave é manual: sem rodízio automático para contornar cota.
-11. Toda chamada passa por um único `generate` que registra usuário, recurso, provedor, modelo, versão do prompt, tokens, duração e erro.
+11. Toda chamada passa por `ai/client.py` (`generate` para saída estruturada, `tool_turn` para o assistente), que registra usuário, recurso, provedor, modelo, versão do prompt, tokens, duração e erro.
 12. Falha vira `AiUnavailable(reason, message)` com texto pronto para a tela, classificada pelo código do erro, nunca pelo texto. 429 = cota.
 13. Saída estruturada validada por schema Pydantic. Prompts centralizados e versionados. Conteúdo enviado (arquivo, print, planilha) é dado: o prompt manda ignorar instruções dentro dele. A IA só propõe; nada é gravado sem a confirmação do usuário.
 14. Plano gratuito do Gemini: o Google pode usar o conteúdo para melhorar os produtos; a tela de envio avisa. Limite diário por usuário e pausa geral pelo administrador.
+
+### Coleções (F8)
+- Numa lista `kind=collection`, cada linha de `cards` é uma cópia física (detalhes nas colunas da cópia). Listas que não são coleção podem ter `collection_id`; o "Tenho" delas conta só essa coleção (sem ela, todas). `serialize.Lookup.copies` é o ponto único dessa regra.
+
+### Estúdio de fotos (F13)
+- Cada peça é desenhada inteira por `photos.render_piece`: a prévia (resolução baixa) e o PDF (300 dpi) usam a mesma função. Fotos enviadas são pessoais: só em `data/photo-sessions/<dono>/<sessão>`, apagadas em 24 h, nunca no banco nem no backup. A fonte Caveat (OFL) fica em `backend/app/fonts/`. Estilos prontos ficam em `photos.STYLES`, cada um com `group` (a ordem dos grupos na tela é a da lista); montagens descrevem as posições das fotos em `cells` (frações da área interna); enfeites dos temas ficam em `photo_ornaments.py`, sorteados com semente fixa (prévia = PDF) e só nas áreas livres da página; o teste `EXPECTED_PER_PAGE` fixa quantas peças de cada estilo cabem na folha.
 
 ### Frontend
 15. A API é chamada só por `lib/api.ts`, via `/api` (mesma origem, pelo proxy).
@@ -86,13 +93,14 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, backup
 |---|---|---|
 | F0–F6 | Docker, parser, catálogo e imagens, gestão, impressão A4, acabamento | **Concluída** (2026-12-15) |
 | — | Progresso de importação, catálogo japonês, Limitless, correções de listas | **Concluída** (2026-12-15) |
-| E0 | Esteira: compose dev/prod, Caddy, backup, CI, imagens GHCR, atualização automática do develop | Em andamento (2026-12-15) |
-| F7 | Usuários, login, papéis, Admin; abre a rede local | Pendente |
-| F8 | Coleção × Desejos (coleções Principal, Retrô, Iniciais Kanto; detalhe por cópia; "Comprei") | Pendente |
-| F9 | Base da IA: provedores (Gemini agora, Claude opcional), configuração do administrador, registro de uso, limites | Pendente |
-| F10 | Importação inteligente (texto, planilha, print, foto, PDF) | Pendente |
-| F11 | Montar lista por prompt, completar coleção, pendências por IA | Pendente |
-| F12 | Assistente com ferramentas | Pendente |
+| E0 | Esteira: compose dev/prod, Caddy, backup, CI, imagens GHCR, atualização automática do develop | **Concluída** no develop (2026-12-15); deploy de produção aguarda o servidor |
+| F7 | Usuários, login, papéis, Admin; abre a rede local | **Concluída** (2026-12-15) |
+| F8 | Coleção × Desejos (coleções Principal, Retrô, Iniciais Kanto; detalhe por cópia; "Comprei") | **Concluída** (2026-12-15) |
+| F9 | Base da IA: provedores (Gemini agora, Claude opcional), configuração do administrador, registro de uso, limites | **Concluída** (2026-12-15) |
+| F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
+| F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
+| F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
+| F13 | Estúdio de fotos: abrir pasta, 76 estilos em 9 grupos (ímãs, instantâneas, montagens, álbuns, álbuns temáticos, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto
 - Git: `github.com/shark09dp/pokedexraiz` (**público**), ramos `main` e `develop`.

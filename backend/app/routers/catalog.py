@@ -10,19 +10,52 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import pipelines
+from ..auth import current_user, my_list_ids
 from ..catalog import display_code, thumb_url
 from ..db import get_session
 from ..images import media_url
-from ..models import CardList, CatalogCard, Image, ListCard, Set, SetAlias
+from ..models import CardList, CatalogCard, Image, ListCard, Set, SetAlias, User
 from ..parser import normalize_number
 
-router = APIRouter(prefix="/api", tags=["catalog"])
+router = APIRouter(prefix="/api", tags=["catalog"], dependencies=[Depends(current_user)])
 
 
 class AliasIn(BaseModel):
     alias: str
     set_id: str
     note: str | None = None
+
+
+async def catalog_results(session: AsyncSession, rows: Any) -> list[dict[str, Any]]:
+    """Cartas do catálogo no formato da busca (com a melhor imagem disponível)."""
+    img_ids = {c.image_id for c, _ in rows if c.image_id}
+    images = {i.id: i for i in (await session.execute(select(Image).where(Image.id.in_(img_ids)))).scalars()} if img_ids else {}
+    results = []
+    for c, s in rows:
+        remote = c.image_base_pt or c.image_base_en
+        results.append(
+            {
+                "id": c.id,
+                "name": c.name_pt or c.name_en,
+                "name_en": c.name_en,
+                "name_pt": c.name_pt,
+                "set_id": c.set_id,
+                "set_name": s.name_pt or s.name_en,
+                "set_code": display_code(s),
+                "lang": s.lang,
+                "name_local": c.name_local,
+                "series": s.series_name,
+                "release_date": s.release_date,
+                "local_id": c.local_id,
+                "printed_total": s.printed_total,
+                "rarity": c.rarity,
+                "dex_ids": c.dex_ids,
+                "image": media_url(images.get(c.image_id or "")) or thumb_url(c, s),
+                "image_local": bool(c.image_id and c.image_id in images),
+                "has_remote_image": bool(remote) or bool(thumb_url(c, s)),
+            }
+        )
+    return results
 
 
 @router.get("/catalog/search")
@@ -75,44 +108,19 @@ async def search_catalog(
         )
         .limit(min(max(limit, 1), 200))
     )
-    rows = (await session.execute(stmt)).all()
-    img_ids = {c.image_id for c, _ in rows if c.image_id}
-    images = {i.id: i for i in (await session.execute(select(Image).where(Image.id.in_(img_ids)))).scalars()} if img_ids else {}
-    results = []
-    for c, s in rows:
-        remote = c.image_base_pt or c.image_base_en
-        results.append(
-            {
-                "id": c.id,
-                "name": c.name_pt or c.name_en,
-                "name_en": c.name_en,
-                "name_pt": c.name_pt,
-                "set_id": c.set_id,
-                "set_name": s.name_pt or s.name_en,
-                "set_code": display_code(s),
-                "lang": s.lang,
-                "name_local": c.name_local,
-                "series": s.series_name,
-                "release_date": s.release_date,
-                "local_id": c.local_id,
-                "printed_total": s.printed_total,
-                "rarity": c.rarity,
-                "dex_ids": c.dex_ids,
-                "image": media_url(images.get(c.image_id or "")) or thumb_url(c, s),
-                "image_local": bool(c.image_id and c.image_id in images),
-                "has_remote_image": bool(remote) or bool(thumb_url(c, s)),
-            }
-        )
+    results = await catalog_results(session, (await session.execute(stmt)).all())
     return {"results": results, "total": len(results)}
 
 
 @router.get("/sets")
-async def list_sets(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+async def list_sets(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
     sets = list((await session.execute(select(Set).order_by(Set.release_date.desc().nullslast()))).scalars())
     aliases: dict[str, list[dict[str, Any]]] = {}
     for a in (await session.execute(select(SetAlias))).scalars():
         aliases.setdefault(a.set_id, []).append({"alias": a.alias, "source": a.source, "note": a.note})
-    used = dict((await session.execute(select(ListCard.set_id, func.count()).group_by(ListCard.set_id))).all())
+    used = dict((await session.execute(
+        select(ListCard.set_id, func.count()).where(ListCard.list_id.in_(my_list_ids(user))).group_by(ListCard.set_id)
+    )).all())
     return [
         {
             "id": s.id,
@@ -135,11 +143,11 @@ async def list_sets(session: AsyncSession = Depends(get_session)) -> list[dict[s
 
 
 @router.get("/sets/unmapped")
-async def unmapped_aliases(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
-    """setIds usados nas listas que não resolveram para nenhuma coleção."""
+async def unmapped_aliases(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    """setIds usados nas listas do usuário que não resolveram para nenhuma coleção."""
     rows = (await session.execute(
         select(ListCard.set_alias, func.max(ListCard.set_name_raw), func.count())
-        .where(ListCard.set_id.is_(None), ListCard.set_alias.is_not(None))
+        .where(ListCard.set_id.is_(None), ListCard.set_alias.is_not(None), ListCard.list_id.in_(my_list_ids(user)))
         .group_by(ListCard.set_alias)
         .order_by(func.count().desc())
     )).all()
@@ -172,18 +180,18 @@ async def delete_alias(alias: str, session: AsyncSession = Depends(get_session))
 
 
 @router.get("/pending")
-async def pending(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+async def pending(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
     from ..serialize import serialize_cards
 
     items = list(
         (await session.execute(
             select(ListCard)
             .join(CardList, CardList.id == ListCard.list_id)
-            .where(ListCard.resolution_status.in_(("pending", "ambiguous", "not_found")))
+            .where(ListCard.resolution_status.in_(("pending", "ambiguous", "not_found")), CardList.owner_id == user.id)
             .order_by(CardList.position, ListCard.position)
         )).scalars()
     )
-    cards = await serialize_cards(session, items)
+    cards = await serialize_cards(session, items, user.id)
     for c, it in zip(cards, items):
         c["candidates"] = it.candidates or []
     return cards
@@ -192,7 +200,8 @@ async def pending(session: AsyncSession = Depends(get_session)) -> list[dict[str
 
 
 @router.get("/search")
-async def search_my_cards(q: str, limit: int = 30, session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+async def search_my_cards(q: str, limit: int = 30, session: AsyncSession = Depends(get_session),
+                          user: User = Depends(current_user)) -> list[dict[str, Any]]:
     """Busca nas cartas das listas do usuário (paleta de comandos)."""
     from ..serialize import serialize_cards
 
@@ -201,10 +210,10 @@ async def search_my_cards(q: str, limit: int = 30, session: AsyncSession = Depen
         return []
     conds = [ListCard.raw_name.ilike(f"%{w}%") for w in term.split()]
     m = re.fullmatch(r"#?\s*(\d{1,4})", term)
-    stmt = select(ListCard)
+    stmt = select(ListCard).where(ListCard.list_id.in_(my_list_ids(user)))
     if m:
         stmt = stmt.where(or_(ListCard.pokedex_number == int(m.group(1)), and_(*conds)))
     else:
         stmt = stmt.where(and_(*conds))
     items = list((await session.execute(stmt.order_by(ListCard.pokedex_number, ListCard.list_id).limit(min(limit, 100)))).scalars())
-    return await serialize_cards(session, items)
+    return await serialize_cards(session, items, user.id)

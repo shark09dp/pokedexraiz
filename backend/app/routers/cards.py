@@ -1,24 +1,29 @@
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..auth import current_user, get_my_card, get_my_list, my_list_ids
 from ..catalog import display_code, thumb_url
 from ..db import get_session
 from ..images import media_url, store_image
-from ..models import CardList, CatalogCard, Image, ListCard, Set
+from ..models import CardList, CatalogCard, Image, ListCard, Set, User
 from ..parser import normalize_number, normalize_text
 from ..resolver import MECHANIC_WORDS, enrich_cards
 from ..serialize import serialize_card, serialize_cards
 from ..sources import get_client
 from .lists import add_catalog_card
 
-router = APIRouter(prefix="/api/cards", tags=["cards"])
+router = APIRouter(prefix="/api/cards", tags=["cards"], dependencies=[Depends(current_user)])
+
+
+Condition = Literal["NM", "LP", "MP", "HP", "DMG"]
 
 
 class CardPatch(BaseModel):
@@ -35,6 +40,28 @@ class CardPatch(BaseModel):
     notes: str | None = None
     variant_tags: list[str] | None = None
     resolution_status: Literal["manual"] | None = None  # "conferida" sem carta do catálogo
+    condition: Condition | None = None
+    language: str | None = Field(default=None, max_length=10)
+    finish: str | None = Field(default=None, max_length=20)
+    grade_company: str | None = Field(default=None, max_length=20)
+    grade: str | None = Field(default=None, max_length=10)
+    acquired_at: date | None = None
+    acquired_from: str | None = Field(default=None, max_length=120)
+
+
+class BoughtIn(BaseModel):
+    """"Comprei": uma cópia nova entra na coleção, com os detalhes da compra."""
+
+    collection_id: int | None = None  # vazio: a coleção ligada à lista ou a primeira coleção
+    paid_price: float | None = None
+    acquired_at: date | None = None
+    acquired_from: str | None = Field(default=None, max_length=120)
+    condition: Condition | None = None
+    language: str | None = Field(default=None, max_length=10)
+    finish: str | None = Field(default=None, max_length=20)
+    grade_company: str | None = Field(default=None, max_length=20)
+    grade: str | None = Field(default=None, max_length=10)
+    notes: str | None = None
 
 
 class BulkPatch(BaseModel):
@@ -52,21 +79,40 @@ class CopyIn(BaseModel):
     move: bool = False
 
 
-async def _get_item(session: AsyncSession, card_id: int) -> ListCard:
-    item = await session.get(ListCard, card_id)
-    if not item:
-        raise HTTPException(404, "carta não encontrada")
-    return item
+async def target_collection(session: AsyncSession, src_list: CardList) -> CardList | None:
+    """A coleção ligada à lista; sem ligação, a primeira coleção do dono."""
+    if src_list.collection_id:
+        linked = await session.get(CardList, src_list.collection_id)
+        if linked is not None and linked.kind == "collection" and linked.owner_id == src_list.owner_id:
+            return linked
+    return (await session.execute(
+        select(CardList).where(CardList.kind == "collection", CardList.owner_id == src_list.owner_id).order_by(CardList.position, CardList.id)
+    )).scalars().first()
+
+
+# Campos que só fazem sentido na lista de origem e não vão para uma cópia nova.
+NOT_CLONED = {"id", "created_at", "updated_at", "list_id", "position", "owned_hint", "owned_ref_id"}
+
+
+async def clone_card(session: AsyncSession, item: ListCard, target: CardList, **overrides: Any) -> ListCard:
+    next_pos = (
+        await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == target.id))
+    ).scalar_one() + 1
+    cols = {c.key: getattr(item, c.key) for c in ListCard.__table__.columns if c.key not in NOT_CLONED}
+    new = ListCard(**{**cols, "list_id": target.id, "position": next_pos, **overrides})
+    session.add(new)
+    await session.flush()
+    return new
 
 
 async def ensure_in_collection(session: AsyncSession, item: ListCard) -> bool:
-    """Marcar 'Adquirida' numa wishlist adiciona a carta à lista de coleção (se ainda não estiver lá)."""
+    """Marcar 'Tenho' numa lista de desejos adiciona a carta à coleção (se ainda não estiver lá)."""
     if not item.card_cache_id:
         return False
     src_list = await session.get(CardList, item.list_id)
-    if src_list and src_list.kind == "collection":
+    if not src_list or src_list.kind == "collection":
         return False
-    coll = (await session.execute(select(CardList).where(CardList.kind == "collection").order_by(CardList.position))).scalars().first()
+    coll = await target_collection(session, src_list)
     if not coll:
         return False
     exists = (await session.execute(
@@ -99,13 +145,13 @@ def _dec(v: float | None) -> Decimal | None:
 
 
 @router.get("/{card_id}")
-async def get_card(card_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    return await serialize_card(session, await _get_item(session, card_id))
+async def get_card(card_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    return await serialize_card(session, await get_my_card(session, user, card_id), user.id)
 
 
 @router.patch("/{card_id}")
-async def patch_card(card_id: int, body: CardPatch, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    item = await _get_item(session, card_id)
+async def patch_card(card_id: int, body: CardPatch, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    item = await get_my_card(session, user, card_id)
     data = body.model_dump(exclude_unset=True)
     added = False
     for k, v in data.items():
@@ -120,14 +166,14 @@ async def patch_card(card_id: int, body: CardPatch, session: AsyncSession = Depe
         added = await ensure_in_collection(session, item)
     await session.commit()
     await session.refresh(item)
-    out = await serialize_card(session, item)
+    out = await serialize_card(session, item, user.id)
     out["added_to_collection"] = added
     return out
 
 
 @router.post("/bulk")
-async def bulk_patch(body: BulkPatch, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    items = list((await session.execute(select(ListCard).where(ListCard.id.in_(body.ids)))).scalars())
+async def bulk_patch(body: BulkPatch, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    items = list((await session.execute(select(ListCard).where(ListCard.id.in_(body.ids), ListCard.list_id.in_(my_list_ids(user))))).scalars())
     for it in items:
         if body.to_print is not None:
             it.to_print = body.to_print
@@ -140,36 +186,54 @@ async def bulk_patch(body: BulkPatch, session: AsyncSession = Depends(get_sessio
 
 
 @router.delete("/{card_id}")
-async def delete_card(card_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, bool]:
+async def delete_card(card_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, bool]:
+    await get_my_card(session, user, card_id)
     await session.execute(delete(ListCard).where(ListCard.id == card_id))
     await session.commit()
     return {"ok": True}
 
 
 @router.post("/{card_id}/copy")
-async def copy_card(card_id: int, body: CopyIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    item = await _get_item(session, card_id)
-    target = await session.get(CardList, body.list_id)
-    if not target:
-        raise HTTPException(404, "lista destino não encontrada")
-    next_pos = (
-        await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == target.id))
-    ).scalar_one() + 1
+async def copy_card(card_id: int, body: CopyIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    item = await get_my_card(session, user, card_id)
+    target = await get_my_list(session, user, body.list_id)
     if body.move:
         item.list_id = target.id
-        item.position = next_pos
+        item.position = (
+            await session.execute(select(func.coalesce(func.max(ListCard.position), -1)).where(ListCard.list_id == target.id))
+        ).scalar_one() + 1
         await session.commit()
         await session.refresh(item)
-        return await serialize_card(session, item)
-    cols = {c.key: getattr(item, c.key) for c in ListCard.__table__.columns if c.key not in ("id", "created_at", "updated_at")}
-    cols["list_id"] = target.id
-    cols["position"] = next_pos
-    cols["status"] = "owned" if target.kind == "collection" else item.status
-    new = ListCard(**cols)
-    session.add(new)
+        return await serialize_card(session, item, user.id)
+    status = "owned" if target.kind == "collection" else item.status
+    new = await clone_card(session, item, target, status=status, owned_hint=item.owned_hint if target.id == item.list_id else None)
     await session.commit()
     await session.refresh(new)
-    return await serialize_card(session, new)
+    return await serialize_card(session, new, user.id)
+
+
+@router.post("/{card_id}/bought")
+async def bought(card_id: int, body: BoughtIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    """Registra a compra de uma carta da lista: uma cópia nova entra na coleção e o desejo fica como conquistado."""
+    item = await get_my_card(session, user, card_id)
+    src = await session.get(CardList, item.list_id)
+    if body.collection_id is not None:
+        coll = await get_my_list(session, user, body.collection_id)
+        if coll.kind != "collection":
+            raise HTTPException(422, "A lista escolhida não é uma coleção.")
+    else:
+        coll = await target_collection(session, src)
+    if coll is None:
+        raise HTTPException(409, "Crie uma coleção antes (uma lista do tipo Coleção).")
+    details = body.model_dump(exclude={"collection_id", "paid_price"})
+    copy = await clone_card(session, item, coll, status="owned", to_print=False, paid_price=_dec(body.paid_price), **details)
+    if src.kind != "collection":
+        item.status = "owned"
+    await session.commit()
+    await session.refresh(item)
+    await session.refresh(copy)
+    return {"card": await serialize_card(session, item, user.id), "copy": await serialize_card(session, copy, user.id),
+            "collection": {"id": coll.id, "name": coll.name}}
 
 
 def _base_name(name: str | None) -> str:
@@ -178,9 +242,9 @@ def _base_name(name: str | None) -> str:
 
 
 @router.get("/{card_id}/arts")
-async def card_arts(card_id: int, q: str | None = None, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def card_arts(card_id: int, q: str | None = None, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
     """Candidatos do resolvedor + outras artes do mesmo Pokémon no catálogo."""
-    item = await _get_item(session, card_id)
+    item = await get_my_card(session, user, card_id)
     sets = {s.id: s for s in (await session.execute(select(Set))).scalars()}
     term = (q or "").strip() or (item.pokemon_name or item.display_name)
     base = _base_name(term) or term
@@ -230,15 +294,15 @@ async def card_arts(card_id: int, q: str | None = None, session: AsyncSession = 
 
 
 @router.post("/{card_id}/resolve")
-async def resolve_card(card_id: int, body: ResolveIn, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    item = await _get_item(session, card_id)
+async def resolve_card(card_id: int, body: ResolveIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    item = await get_my_card(session, user, card_id)
     if body.card_cache_id is None:
         item.card_cache_id = None
         item.resolution_status = "pending"
         item.confidence = None
         await session.commit()
         await session.refresh(item)
-        return await serialize_card(session, item)
+        return await serialize_card(session, item, user.id)
     cat = await session.get(CatalogCard, body.card_cache_id)
     if not cat:
         raise HTTPException(404, "carta não está no catálogo")
@@ -257,8 +321,8 @@ async def resolve_card(card_id: int, body: ResolveIn, session: AsyncSession = De
     except Exception:  # noqa: BLE001
         pass
     session.expire_all()
-    item = await _get_item(session, card_id)
-    return await serialize_card(session, item)
+    item = await get_my_card(session, user, card_id)
+    return await serialize_card(session, item, user.id)
 
 
 @router.post("/{card_id}/image")
@@ -267,8 +331,9 @@ async def upload_image(
     file: UploadFile | None = File(None),
     url: str | None = Form(None),
     session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
 ) -> dict[str, Any]:
-    item = await _get_item(session, card_id)
+    item = await get_my_card(session, user, card_id)
     if file is not None:
         data = await file.read()
         if len(data) > 25 * 1024 * 1024:
@@ -289,21 +354,21 @@ async def upload_image(
     item.custom_image_id = img.id
     await session.commit()
     await session.refresh(item)
-    return await serialize_card(session, item)
+    return await serialize_card(session, item, user.id)
 
 
 @router.delete("/{card_id}/image")
-async def clear_image(card_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
-    item = await _get_item(session, card_id)
+async def clear_image(card_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    item = await get_my_card(session, user, card_id)
     item.custom_image_id = None
     await session.commit()
     await session.refresh(item)
-    return await serialize_card(session, item)
+    return await serialize_card(session, item, user.id)
 
 
 @router.post("/by-ids")
-async def cards_by_ids(ids: list[int], session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
-    items = list((await session.execute(select(ListCard).where(ListCard.id.in_(ids)))).scalars())
+async def cards_by_ids(ids: list[int], session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    items = list((await session.execute(select(ListCard).where(ListCard.id.in_(ids), ListCard.list_id.in_(my_list_ids(user))))).scalars())
     order = {cid: i for i, cid in enumerate(ids)}
     items.sort(key=lambda it: order.get(it.id, 0))
-    return await serialize_cards(session, items)
+    return await serialize_cards(session, items, user.id)
