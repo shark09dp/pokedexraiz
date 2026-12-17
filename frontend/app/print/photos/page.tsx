@@ -4,7 +4,7 @@ import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor,
 import { SortableContext, arrayMove, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { AlertTriangle, Download, FolderOpen, ImagePlus, Loader2, Minus, Pencil, Plus, Printer, Save, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Download, FolderOpen, ImagePlus, Loader2, Minus, Pencil, Plus, Printer, Save, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { PhotoEditor } from "@/components/photos/PhotoEditor";
@@ -67,7 +67,13 @@ interface Saved {
   order: string[];
   settings: Record<string, PhotoItem & { included: boolean }>;
   style: PhotoStyle | null;
+  /** grade de miniaturas aberta; sem valor, abre só com poucas fotos */
+  showThumbs?: boolean | null;
 }
+
+/** acima disso a grade começa recolhida e, recolhida, mostra só as primeiras miniaturas */
+const THUMBS_OPEN_MAX = 12;
+const THUMBS_COLLAPSED = 7;
 
 const newItem = (id: string): PhotoItem & { included: boolean } => ({
   photo_id: id,
@@ -110,6 +116,7 @@ export default function PhotoStudio() {
   const [photos, setPhotos] = useState<PhotoMeta[]>([]);
   const [order, setOrder] = useState<string[]>([]);
   const [settings, setSettings] = useState<Saved["settings"]>({});
+  const [showThumbs, setShowThumbs] = useState<boolean | null>(null);
   const [style, setStyle] = useState<PhotoStyle | null>(null);
   const [layout, setLayout] = useState<PhotoLayout | null>(null);
   const [upload, setUpload] = useState<{ done: number; total: number; failed: number } | null>(null);
@@ -139,6 +146,7 @@ export default function PhotoStudio() {
         setOrder(saved.order.filter((id) => ids.has(id)));
         setSettings(saved.settings);
         if (saved.style) setStyle(saved.style);
+        setShowThumbs(saved.showThumbs ?? null);
       })
       .catch(() => sessionStorage.removeItem(STORAGE))
       .finally(() => (restored.current = true));
@@ -149,8 +157,8 @@ export default function PhotoStudio() {
   }, [catalog, style]);
 
   useEffect(() => {
-    if (restored.current && sessionId) sessionStorage.setItem(STORAGE, JSON.stringify({ sessionId, order, settings, style } satisfies Saved));
-  }, [sessionId, order, settings, style]);
+    if (restored.current && sessionId) sessionStorage.setItem(STORAGE, JSON.stringify({ sessionId, order, settings, style, showThumbs } satisfies Saved));
+  }, [sessionId, order, settings, style, showThumbs]);
 
   // as prévias acompanham o estilo com uma pequena espera (sliders geram muitas mudanças seguidas)
   useEffect(() => {
@@ -215,6 +223,7 @@ export default function PhotoStudio() {
     setPhotos([]);
     setOrder([]);
     setSettings({});
+    setShowThumbs(null);
   };
 
   const byId = useMemo(() => Object.fromEntries(photos.map((p) => [p.id, p])), [photos]);
@@ -247,6 +256,9 @@ export default function PhotoStudio() {
 
   const patch = (id: string, p: Partial<PhotoItem & { included: boolean }>) => setSettings((s) => ({ ...s, [id]: { ...s[id], ...p } }));
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const thumbsOpen = showThumbs ?? order.length <= THUMBS_OPEN_MAX;
+  const visibleThumbs = thumbsOpen ? order : order.slice(0, THUMBS_COLLAPSED);
+
   const onDragEnd = (e: DragEndEvent) => {
     if (e.over && e.active.id !== e.over.id) setOrder((o) => arrayMove(o, o.indexOf(String(e.active.id)), o.indexOf(String(e.over!.id))));
   };
@@ -375,9 +387,14 @@ export default function PhotoStudio() {
             {sessionId && order.length > 0 && (
               <>
                 <div className="mt-3 flex items-center justify-between text-[11.5px] text-zinc-500">
-                  <span>
+                  <button
+                    className="flex items-center gap-1 hover:text-zinc-900 dark:hover:text-zinc-100"
+                    onClick={() => setShowThumbs(!thumbsOpen)}
+                    title={thumbsOpen ? "Ocultar as miniaturas" : "Mostrar todas as miniaturas"}
+                  >
+                    {thumbsOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                     {chosen.length} de {order.length} fotos · {pieces.length} peça(s)
-                  </span>
+                  </button>
                   <span className="flex gap-2">
                     <button className="text-accent-600 hover:underline" onClick={() => order.forEach((id) => patch(id, { included: true }))}>
                       todas
@@ -388,9 +405,9 @@ export default function PhotoStudio() {
                   </span>
                 </div>
                 <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-                  <SortableContext items={order} strategy={rectSortingStrategy}>
-                    <div className="mt-2 grid grid-cols-4 gap-1.5">
-                      {order.map((id) =>
+                  <SortableContext items={visibleThumbs} strategy={rectSortingStrategy}>
+                    <div className={clsx("mt-2 grid grid-cols-4 gap-1.5", thumbsOpen && order.length > THUMBS_OPEN_MAX && "max-h-80 overflow-y-auto pr-1")}>
+                      {visibleThumbs.map((id) =>
                         settings[id] ? (
                           <Thumb
                             key={id}
@@ -402,6 +419,15 @@ export default function PhotoStudio() {
                             onEdit={() => setEditing(id)}
                           />
                         ) : null,
+                      )}
+                      {!thumbsOpen && order.length > THUMBS_COLLAPSED && (
+                        <button
+                          className="flex aspect-square items-center justify-center rounded-md bg-zinc-100 text-[13px] font-medium text-zinc-500 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700"
+                          onClick={() => setShowThumbs(true)}
+                          title="Mostrar todas as miniaturas"
+                        >
+                          +{order.length - THUMBS_COLLAPSED}
+                        </button>
                       )}
                     </div>
                   </SortableContext>
