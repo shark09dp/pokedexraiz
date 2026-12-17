@@ -11,7 +11,21 @@ import type { Card } from "@/lib/types";
 import { CardThumb } from "../CardImage";
 import { PrintToggle, StatusPill } from "./StatusPill";
 
-export type SortKey = "position" | "dex" | "name" | "set" | "price" | "paid" | "online";
+export type SortKey = "position" | "dex" | "name" | "set" | "number" | "rarity" | "status" | "acquired" | "price" | "paid" | "online";
+
+export const SORT_LABELS: Record<SortKey, string> = {
+  position: "Ordem da lista",
+  dex: "Nº da Pokédex",
+  name: "Nome",
+  set: "Coleção",
+  number: "Nº na coleção",
+  rarity: "Raridade",
+  status: "Tenho / falta",
+  acquired: "Data de aquisição",
+  price: "Preço ref.",
+  paid: "Pago",
+  online: "Preço online",
+};
 
 interface Props {
   cards: Card[];
@@ -26,31 +40,58 @@ interface Props {
   onSort: (s: { key: SortKey; dir: 1 | -1 }) => void;
 }
 
+const collator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+function sortValue(c: Card, key: SortKey): string | number | null {
+  switch (key) {
+    case "position":
+      return c.position;
+    case "dex":
+      return c.pokedex_number;
+    case "name":
+      return c.display_name || null;
+    case "set":
+      return c.set_name ?? c.set_alias ?? null;
+    case "number":
+      return c.card_number ?? c.catalog?.local_id ?? null;
+    case "rarity":
+      return c.catalog?.rarity ?? null;
+    case "status":
+      return c.in_collection ? 0 : 1;
+    case "acquired":
+      return c.acquired_at;
+    case "price":
+      return c.price_ref;
+    case "paid":
+      return c.paid_price;
+    case "online":
+      return c.catalog?.online_price?.cardmarket_avg ?? c.catalog?.online_price?.tcgplayer_market ?? null;
+  }
+}
+
+const compare = (va: string | number | null, vb: string | number | null) =>
+  typeof va === "string" && typeof vb === "string" ? collator.compare(va, vb) : va! < vb! ? -1 : va! > vb! ? 1 : 0;
+
+/** ordena pela chave escolhida (vazios sempre no fim); empates caem em Pokédex, coleção, número e ordem da lista */
 export function sortCards(cards: Card[], sort: { key: SortKey; dir: 1 | -1 }): Card[] {
   if (sort.key === "position") return sort.dir === 1 ? cards : [...cards].reverse();
-  const val = (c: Card): string | number | null => {
-    switch (sort.key) {
-      case "dex":
-        return c.pokedex_number;
-      case "name":
-        return c.display_name.toLowerCase();
-      case "set":
-        return (c.set_name ?? c.set_alias ?? "").toLowerCase();
-      case "price":
-        return c.price_ref;
-      case "paid":
-        return c.paid_price;
-      case "online":
-        return c.catalog?.online_price?.cardmarket_avg ?? c.catalog?.online_price?.tcgplayer_market ?? null;
-    }
-    return null;
-  };
+  const tie: SortKey[] = ["dex", "set", "number", "position"];
   return [...cards].sort((a, b) => {
-    const va = val(a), vb = val(b);
-    if (va == null && vb == null) return 0;
-    if (va == null) return 1;
-    if (vb == null) return -1;
-    return (va < vb ? -1 : va > vb ? 1 : 0) * sort.dir;
+    const va = sortValue(a, sort.key), vb = sortValue(b, sort.key);
+    if (va == null && vb != null) return 1;
+    if (vb == null && va != null) return -1;
+    const main = va == null || vb == null ? 0 : compare(va, vb) * sort.dir;
+    if (main) return main;
+    for (const k of tie) {
+      if (k === sort.key) continue;
+      const ta = sortValue(a, k), tb = sortValue(b, k);
+      if (ta == null && tb == null) continue;
+      if (ta == null) return 1;
+      if (tb == null) return -1;
+      const r = compare(ta, tb);
+      if (r) return r;
+    }
+    return 0;
   });
 }
 
@@ -97,7 +138,7 @@ export function TableView({ cards, canReorder, selected, onSelect, onOpen, onTog
               <Th k="dex" className="w-14">Dex</Th>
               <Th k="name">Carta</Th>
               <Th k="set">Coleção</Th>
-              <Th>Status</Th>
+              <Th k="status">Status</Th>
               <Th k="price">Preço ref.</Th>
               <Th k="paid" className="w-24">Pago</Th>
               <Th k="online">Online</Th>

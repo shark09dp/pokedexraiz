@@ -1,9 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { BookOpen, Filter, Rows3, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, BookOpen, Filter, ListOrdered, Rows3, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Card } from "@/lib/types";
+import { SORT_LABELS, type SortKey } from "./TableView";
 
 export type StatusFilter = "all" | "owned" | "missing" | "to_print" | "pending";
 
@@ -58,6 +59,9 @@ export function FilterBar({
   binderSize,
   onBinderSize,
   shown,
+  sort,
+  onSort,
+  onApplySort,
 }: {
   cards: Card[];
   filters: Filters;
@@ -67,6 +71,10 @@ export function FilterBar({
   binderSize: 9 | 12;
   onBinderSize: (n: 9 | 12) => void;
   shown: number;
+  sort: { key: SortKey; dir: 1 | -1 };
+  onSort: (s: { key: SortKey; dir: 1 | -1 }) => void;
+  /** grava a ordenação atual como ordem da lista (só quando há ordenação ativa) */
+  onApplySort?: () => void;
 }) {
   const [more, setMore] = useState(false);
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch });
@@ -138,6 +146,32 @@ export function FilterBar({
         )}
         <span className="text-[12px] text-zinc-400">{shown} cartas</span>
         <div className="ml-auto flex items-center gap-2">
+          <div className="flex items-center gap-1">
+            <select
+              className="input h-8 w-auto text-[12.5px]"
+              value={sort.key}
+              onChange={(e) => onSort({ key: e.target.value as SortKey, dir: 1 })}
+              title="Ordenar por"
+            >
+              {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
+                <option key={k} value={k}>
+                  {SORT_LABELS[k]}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn h-8 w-8 px-0"
+              onClick={() => onSort({ ...sort, dir: sort.dir === 1 ? -1 : 1 })}
+              title={sort.dir === 1 ? "Crescente (clique para inverter)" : "Decrescente (clique para inverter)"}
+            >
+              {sort.dir === 1 ? <ArrowUpNarrowWide className="h-3.5 w-3.5" /> : <ArrowDownWideNarrow className="h-3.5 w-3.5" />}
+            </button>
+            {onApplySort && (
+              <button className="btn h-8" onClick={onApplySort} title="Grava esta ordenação como a ordem manual da lista">
+                <ListOrdered className="h-3.5 w-3.5" /> Aplicar como ordem
+              </button>
+            )}
+          </div>
           {view === "binder" && (
             <div className="seg">
               <button data-active={binderSize === 9} onClick={() => onBinderSize(9)}>3×3</button>
