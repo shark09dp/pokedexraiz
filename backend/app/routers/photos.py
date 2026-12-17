@@ -20,7 +20,7 @@ from .. import photo_sessions
 from ..auth import current_user
 from ..db import get_session
 from ..models import PrintPreset, User
-from ..photos import FILTER_LABEL, STYLES, PhotoItem, PhotoStyle, compute_photo_layout, pieces_of, render_photo_pdf, render_piece
+from ..photos import FILTER_LABEL, GROUPS, STYLES, PhotoItem, PhotoStyle, compute_photo_layout, pieces_of, render_photo_pdf, render_piece
 
 router = APIRouter(prefix="/api/photos", tags=["photos"], dependencies=[Depends(current_user)])
 
@@ -31,6 +31,7 @@ MAX_PIECES = 1000
 async def styles() -> dict[str, Any]:
     return {
         "styles": [{**s.model_dump(), "per_page": compute_photo_layout(s)["per_page"]} for s in STYLES],
+        "groups": GROUPS,
         "filters": FILTER_LABEL,
     }
 
@@ -73,7 +74,7 @@ async def upload(sid: str, file: UploadFile = File(...), user: User = Depends(cu
 class PieceIn(BaseModel):
     session_id: str
     style: PhotoStyle
-    items: list[PhotoItem] = Field(min_length=1, max_length=6)
+    items: list[PhotoItem] = Field(min_length=1, max_length=12)
     dpi: int = Field(60, ge=20, le=150)
 
 

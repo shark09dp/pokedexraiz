@@ -71,7 +71,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-
 - Numa lista `kind=collection`, cada linha de `cards` é uma cópia física (detalhes nas colunas da cópia). Listas que não são coleção podem ter `collection_id`; o "Tenho" delas conta só essa coleção (sem ela, todas). `serialize.Lookup.copies` é o ponto único dessa regra.
 
 ### Estúdio de fotos (F13)
-- Cada peça é desenhada inteira por `photos.render_piece`: a prévia (resolução baixa) e o PDF (300 dpi) usam a mesma função. Fotos enviadas são pessoais: só em `data/photo-sessions/<dono>/<sessão>`, apagadas em 24 h, nunca no banco nem no backup. A fonte Caveat (OFL) fica em `backend/app/fonts/`.
+- Cada peça é desenhada inteira por `photos.render_piece`: a prévia (resolução baixa) e o PDF (300 dpi) usam a mesma função. Fotos enviadas são pessoais: só em `data/photo-sessions/<dono>/<sessão>`, apagadas em 24 h, nunca no banco nem no backup. A fonte Caveat (OFL) fica em `backend/app/fonts/`. Estilos prontos ficam em `photos.STYLES`, cada um com `group` (a ordem dos grupos na tela é a da lista); montagens descrevem as posições das fotos em `cells` (frações da área interna) e o teste `EXPECTED_PER_PAGE` fixa quantas peças de cada estilo cabem na folha.
 
 ### Frontend
 15. A API é chamada só por `lib/api.ts`, via `/api` (mesma origem, pelo proxy).
@@ -100,7 +100,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
-| F13 | Estúdio de fotos: abrir pasta, 15 estilos (ímã, Polaroid, retrô...), efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
+| F13 | Estúdio de fotos: abrir pasta, 44 estilos em 7 grupos (ímãs, instantâneas, montagens, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto
 - Git: `github.com/shark09dp/pokedexraiz` (**público**), ramos `main` e `develop`.

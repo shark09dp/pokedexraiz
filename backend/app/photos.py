@@ -1,19 +1,21 @@
 """Estúdio de fotos: estilos prontos, folha A4, efeitos (Pillow) e PDF (ReportLab).
 
-Cada peça (ímã, Polaroid, adesivo...) é desenhada inteira como imagem, com moldura, efeito e legenda,
-por `render_piece`. A prévia usa a mesma função em resolução baixa e o PDF em 300 dpi: o que aparece
-na tela é o que sai na folha.
+Cada peça (ímã, Polaroid, adesivo, montagem...) é desenhada inteira como imagem, com moldura, efeito e
+legenda, por `render_piece`. A prévia usa a mesma função em resolução baixa e o PDF em 300 dpi: o que
+aparece na tela é o que sai na folha.
 """
 
 from __future__ import annotations
 
 import io
+import math
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Literal
 
-from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFont, ImageOps
-from pydantic import BaseModel, Field
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
+from pydantic import BaseModel, Field, model_validator
 from reportlab.lib.colors import HexColor
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
@@ -29,24 +31,42 @@ FILTER_LABEL: dict[str, str] = {
     "none": "Sem efeito", "vivid": "Cores vivas", "bw": "Preto e branco", "sepia": "Sépia", "vintage": "Vintage desbotado",
     "seventies": "Anos 70", "lomo": "Lomo", "warm": "Quente", "cool": "Fria", "high_contrast": "Alto contraste",
 }
+Shape = Literal["rect", "rounded", "circle", "heart", "hexagon", "star", "stamp"]
+POLYGON_SHAPES = ("heart", "hexagon", "star")
 HEX = r"^#[0-9a-fA-F]{6}$"
+
+
+class Cell(BaseModel):
+    """Posição de uma foto numa montagem, em fração da área interna da peça (0 a 1), com inclinação."""
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+    angle: float = Field(0, ge=-30, le=30)
 
 
 class PhotoStyle(BaseModel):
     """Como cada peça é desenhada e distribuída na folha. Medidas em mm."""
 
     id: str = Field("custom", max_length=40)
+    group: str = Field("Meus estilos", max_length=40)
     name: str = Field("Estilo", max_length=80)
     description: str = Field("", max_length=300)
     width_mm: float = Field(50, ge=10, le=200)
     height_mm: float = Field(50, ge=10, le=287)
-    shape: Literal["rect", "rounded", "circle"] = "rect"
+    shape: Shape = "rect"
     corner_mm: float = Field(3, ge=0, le=20)
     frame_top: float = Field(0, ge=0, le=80)
     frame_right: float = Field(0, ge=0, le=80)
     frame_bottom: float = Field(0, ge=0, le=80)
     frame_left: float = Field(0, ge=0, le=80)
     frame_color: str = Field("#ffffff", pattern=HEX)
+    outline_mm: float = Field(0, ge=0, le=10)  # contorno colorido por fora da moldura (adesivos)
+    outline_color: str = Field("#18181b", pattern=HEX)
+    inner_line_mm: float = Field(0, ge=0, le=3)  # filete no meio da moldura (moldura clássica)
+    inner_line_color: str = Field("#a16207", pattern=HEX)
+    decor: Literal["none", "film", "tape"] = "none"  # furos de filme ou fita adesiva no alto
     fit: Literal["cover", "contain"] = "cover"
     filter: Filter = "none"
     grain: float = Field(0, ge=0, le=1)
@@ -55,12 +75,24 @@ class PhotoStyle(BaseModel):
     caption_font: Literal["hand", "sans"] = "sans"
     caption_size_mm: float = Field(4, ge=1.5, le=15)
     caption_color: str = Field("#27272a", pattern=HEX)
-    photos_per_piece: int = Field(1, ge=1, le=6)  # cabine de fotos: várias fotos na mesma tira
+    photos_per_piece: int = Field(1, ge=1, le=12)  # sem `cells`: fotos empilhadas (cabine de fotos)
+    cells: list[Cell] = Field(default_factory=list, max_length=12)  # montagem: onde fica cada foto
+    cell_shape: Literal["rect", "rounded", "circle"] = "rect"
+    cell_border_mm: float = Field(0, ge=0, le=20)  # borda própria de cada foto da montagem
+    cell_border_bottom_mm: float = Field(0, ge=0, le=40)
+    cell_border_color: str = Field("#ffffff", pattern=HEX)
+    cell_shadow: bool = False
     cell_gap_mm: float = Field(3, ge=0, le=20)
     gap_mm: float = Field(3, ge=0, le=20)
     margin_mm: float = Field(5, ge=0, le=30)
     cut: Literal["marks", "lines", "none"] = "marks"
     rotate_to_fit: bool = True
+
+    @model_validator(mode="after")
+    def _cells_set_count(self) -> PhotoStyle:
+        if self.cells:
+            self.photos_per_piece = len(self.cells)
+        return self
 
 
 class PhotoItem(BaseModel):
@@ -75,49 +107,207 @@ class PhotoItem(BaseModel):
     caption: str = Field("", max_length=120)
 
 
-def _style(sid: str, name: str, description: str, **kw) -> PhotoStyle:
-    return PhotoStyle(id=sid, name=name, description=description, **kw)
+# ---------- estilos prontos ----------
 
+
+def _style(group: str, sid: str, name: str, description: str, **kw) -> PhotoStyle:
+    return PhotoStyle(id=sid, group=group, name=name, description=description, **kw)
+
+
+def _frame(all_mm: float = 0, *, top: float | None = None, bottom: float | None = None, sides: float | None = None) -> dict:
+    s = all_mm if sides is None else sides
+    return {"frame_top": all_mm if top is None else top, "frame_bottom": all_mm if bottom is None else bottom, "frame_left": s, "frame_right": s}
+
+
+def _boxes(inner_w: float, inner_h: float, boxes: list[tuple[float, ...]]) -> list[Cell]:
+    """Caixas em mm (x, y, largura, altura[, inclinação]) dentro da área interna → frações."""
+    return [Cell(x=b[0] / inner_w, y=b[1] / inner_h, w=b[2] / inner_w, h=b[3] / inner_h, angle=b[4] if len(b) > 4 else 0) for b in boxes]
+
+
+def _grid(inner_w: float, inner_h: float, cols: int, rows: int, gap: float) -> list[Cell]:
+    cw, ch = (inner_w - gap * (cols - 1)) / cols, (inner_h - gap * (rows - 1)) / rows
+    return _boxes(inner_w, inner_h, [(c * (cw + gap), r * (ch + gap), cw, ch) for r in range(rows) for c in range(cols)])
+
+
+IMAS, INSTANT, MONT, RETRO, ADESIVOS, REVEL, PAPEL = (
+    "Ímãs de geladeira", "Instantâneas", "Montagens", "Retrô e efeitos", "Adesivos", "Revelação e documentos", "Cartas e papelaria",
+)
 
 STYLES: list[PhotoStyle] = [
-    _style("ima-quadrado", "Ímã de geladeira quadrado", "5×5 cm, cores vivas e cantos arredondados; cortes em linha reta compartilhada.",
-           width_mm=50, height_mm=50, shape="rounded", corner_mm=3, filter="vivid", gap_mm=0, cut="marks"),
-    _style("ima-retangular", "Ímã de geladeira retangular", "5×7 cm, cores vivas; gira sozinho para retrato ou paisagem.",
-           width_mm=50, height_mm=70, shape="rounded", corner_mm=3, filter="vivid", gap_mm=0, cut="marks"),
-    _style("polaroid", "Polaroid", "Foto quadrada de 79 mm com a borda de baixo larga e legenda manuscrita.",
-           width_mm=88, height_mm=107, frame_top=4.5, frame_right=4.5, frame_bottom=23.5, frame_left=4.5, frame_color="#fbfaf7",
+    # Ímãs: formatos e bordas diferentes; cores vivas porque a impressão em papel fotográfico escurece
+    _style(IMAS, "ima-quadrado", "Ímã quadrado 5×5", "Cores vivas e cantos arredondados; cortes em linha reta compartilhada.",
+           width_mm=50, height_mm=50, shape="rounded", filter="vivid", gap_mm=0),
+    _style(IMAS, "ima-retangular", "Ímã retangular 5×7", "Cores vivas; gira sozinho para retrato ou paisagem.",
+           width_mm=50, height_mm=70, shape="rounded", filter="vivid", gap_mm=0),
+    _style(IMAS, "ima-mini", "Ímã mini 4×4", "Pequeno, para encher a geladeira: 35 por folha.",
+           width_mm=40, height_mm=40, shape="rounded", corner_mm=2.5, filter="vivid", gap_mm=0),
+    _style(IMAS, "ima-grande", "Ímã grande 7×10", "Para a foto principal da porta.",
+           width_mm=70, height_mm=100, shape="rounded", corner_mm=4, filter="vivid", gap_mm=0),
+    _style(IMAS, "ima-redondo", "Ímã redondo", "Círculo de 5,5 cm com cores vivas.",
+           width_mm=55, height_mm=55, shape="circle", filter="vivid", cut="lines"),
+    _style(IMAS, "ima-coracao", "Ímã coração", "Coração de 5,5 cm; a linha tracejada mostra onde cortar.",
+           width_mm=55, height_mm=50, shape="heart", filter="vivid", cut="lines", rotate_to_fit=False),
+    _style(IMAS, "ima-hexagono", "Ímã hexagonal", "Hexágono de 5,5 cm: fica bonito em colmeia.",
+           width_mm=55, height_mm=48, shape="hexagon", filter="vivid", cut="lines", rotate_to_fit=False),
+    _style(IMAS, "ima-moldura-colorida", "Ímã moldura colorida", "Borda grossa colorida (troque a cor nos ajustes).",
+           width_mm=60, height_mm=60, shape="rounded", **_frame(6), frame_color="#f43f5e", filter="vivid", gap_mm=0),
+    _style(IMAS, "ima-classico", "Ímã moldura clássica", "Borda branca com filete dourado, como porta-retrato.",
+           width_mm=60, height_mm=75, **_frame(7), inner_line_mm=0.4, gap_mm=0),
+    _style(IMAS, "ima-polaroid", "Ímã mini Polaroid", "Polaroid pequena com legenda manuscrita.",
+           width_mm=54, height_mm=64, **_frame(3, bottom=12), frame_color="#fbfaf7",
+           caption="text", caption_font="hand", caption_size_mm=5.5, gap_mm=0, rotate_to_fit=False),
+    _style(IMAS, "ima-legenda", "Ímã com legenda", "Faixa branca embaixo para nome ou data.",
+           width_mm=50, height_mm=70, shape="rounded", **_frame(0, bottom=13), filter="vivid",
+           caption="text", caption_size_mm=4.5, gap_mm=0, rotate_to_fit=False),
+    _style(IMAS, "ima-selo", "Ímã selo postal", "Borda picotada de selo, com moldura branca.",
+           width_mm=50, height_mm=62, shape="stamp", **_frame(4.5), outline_mm=0.3, outline_color="#a1a1aa", cut="lines", rotate_to_fit=False),
+    _style(IMAS, "ima-4-fotos", "Ímã com 4 fotos", "Quatro fotos num ímã quadrado de 6 cm.",
+           width_mm=60, height_mm=60, shape="rounded", **_frame(2), filter="vivid", gap_mm=0,
+           cells=_grid(56, 56, 2, 2, 1.5)),
+    # Instantâneas
+    _style(INSTANT, "polaroid", "Polaroid", "Foto quadrada de 79 mm com a borda de baixo larga e legenda manuscrita.",
+           width_mm=88, height_mm=107, **_frame(4.5, bottom=23.5), frame_color="#fbfaf7",
            caption="text", caption_font="hand", caption_size_mm=8, gap_mm=4, cut="lines"),
-    _style("instax", "Instax Mini", "Foto de 46×62 mm em moldura branca fina, com legenda.",
-           width_mm=54, height_mm=86, frame_top=7, frame_right=4, frame_bottom=17, frame_left=4, frame_color="#fbfaf7",
-           caption="text", caption_font="hand", caption_size_mm=6, gap_mm=3, cut="lines"),
-    _style("retro", "Retrô anos 70", "Sépia desbotado e quente, granulado, vinheta e cantos arredondados.",
-           width_mm=89, height_mm=89, shape="rounded", corner_mm=4, frame_top=4, frame_right=4, frame_bottom=4, frame_left=4,
-           frame_color="#f3ecdc", filter="vintage", grain=0.2, vignette=0.3, gap_mm=3, cut="lines"),
-    _style("pb-classico", "Preto e branco clássico", "P&B com alto contraste e borda branca.",
-           width_mm=89, height_mm=89, frame_top=4, frame_right=4, frame_bottom=4, frame_left=4, filter="bw", gap_mm=3, cut="marks"),
-    _style("lomo", "Lomo", "Vinheta forte e saturação alta, quadrado de 64 mm.",
-           width_mm=64, height_mm=64, filter="lomo", vignette=0.55, gap_mm=3, cut="marks"),
-    _style("foto-10x15", "Foto 10×15", "Tamanho de revelação, sem efeito.", width_mm=100, height_mm=150, gap_mm=0, cut="marks"),
-    _style("foto-3x4", "Foto 3×4 (documento)", "30×40 mm com marcas de corte.", width_mm=30, height_mm=40, gap_mm=2, cut="marks"),
-    _style("carta-tcg", "Carta TCG", "63×88 mm com cantos de carta: artes próprias e proxies.",
-           width_mm=63, height_mm=88, shape="rounded", corner_mm=3, gap_mm=3, cut="marks", rotate_to_fit=False),
-    _style("adesivo-redondo", "Adesivo redondo", "Círculo de 5 cm com borda branca de 2 mm.",
-           width_mm=50, height_mm=50, shape="circle", frame_top=2, frame_right=2, frame_bottom=2, frame_left=2,
+    _style(INSTANT, "polaroid-fita", "Polaroid com fita", "Polaroid com um pedaço de fita adesiva no alto, para mural.",
+           width_mm=88, height_mm=107, **_frame(4.5, bottom=23.5), frame_color="#fbfaf7", decor="tape",
+           caption="text", caption_font="hand", caption_size_mm=8, gap_mm=4, cut="lines"),
+    _style(INSTANT, "instax", "Instax Mini", "Foto de 46×62 mm em moldura branca fina, com legenda.",
+           width_mm=54, height_mm=86, **_frame(4, top=7, bottom=17), frame_color="#fbfaf7",
+           caption="text", caption_font="hand", caption_size_mm=6, cut="lines"),
+    _style(INSTANT, "instax-square", "Instax Square", "Foto quadrada de 62 mm com moldura de instantânea.",
+           width_mm=72, height_mm=86, **_frame(5, top=7, bottom=17), frame_color="#fbfaf7",
+           caption="text", caption_font="hand", caption_size_mm=6.5, cut="lines"),
+    _style(INSTANT, "instax-wide", "Instax Wide", "Foto larga de 99×62 mm, boa para paisagens e grupos.",
+           width_mm=108, height_mm=86, **_frame(4.5, top=7, bottom=17), frame_color="#fbfaf7",
+           caption="text", caption_font="hand", caption_size_mm=6.5, cut="lines"),
+    # Montagens: várias fotos na mesma peça, na ordem da lista
+    _style(MONT, "mont-10x15-2", "10×15 com 2 fotos", "Duas fotos uma sobre a outra.",
+           width_mm=100, height_mm=150, **_frame(4), gap_mm=0, cells=_grid(92, 142, 1, 2, 3)),
+    _style(MONT, "mont-10x15-4", "10×15 com 4 fotos", "Grade 2×2 com borda branca.",
+           width_mm=100, height_mm=150, **_frame(4), gap_mm=0, cells=_grid(92, 142, 2, 2, 3)),
+    _style(MONT, "mont-10x15-destaque", "10×15 destaque + 3", "Uma foto grande em cima e três pequenas embaixo.",
+           width_mm=100, height_mm=150, **_frame(4), gap_mm=0,
+           cells=_boxes(92, 142, [(0, 0, 92, 92), (0, 95, 28.67, 47), (31.67, 95, 28.67, 47), (63.33, 95, 28.67, 47)])),
+    _style(MONT, "mont-filme", "Tira de filme 35 mm", "Quatro fotos numa tira de negativo, com os furos.",
+           width_mm=190, height_mm=42, **_frame(3, top=7, bottom=7), frame_color="#18181b", decor="film",
+           cell_gap_mm=3, cut="lines", rotate_to_fit=False, cells=_grid(184, 28, 4, 1, 3)),
+    _style(MONT, "cabine", "Cabine de fotos", "Tira de 50×140 mm com 4 fotos seguidas.",
+           width_mm=50, height_mm=140, **_frame(3, bottom=12), photos_per_piece=4, cell_gap_mm=3,
+           filter="bw", caption="text", caption_size_mm=4, cut="lines", rotate_to_fit=False),
+    _style(MONT, "mont-a4-grade", "Folha A4 com 9 fotos", "Grade 3×3 ocupando a folha inteira.",
+           width_mm=200, height_mm=287, **_frame(6), gap_mm=0, cut="none", rotate_to_fit=False,
+           cells=_grid(188, 275, 3, 3, 3)),
+    _style(MONT, "mont-a4-destaque", "Folha A4 destaque + 4", "Uma foto grande e quatro menores.",
+           width_mm=200, height_mm=287, **_frame(6), gap_mm=0, cut="none", rotate_to_fit=False,
+           cells=_boxes(188, 275, [(0, 0, 188, 160), (0, 163, 92.5, 54.5), (95.5, 163, 92.5, 54.5),
+                                   (0, 220.5, 92.5, 54.5), (95.5, 220.5, 92.5, 54.5)])),
+    _style(MONT, "mont-a4-mosaico", "Folha A4 mosaico", "Oito fotos de tamanhos diferentes.",
+           width_mm=200, height_mm=287, **_frame(6), gap_mm=0, cut="none", rotate_to_fit=False,
+           cells=_boxes(188, 275, [(0, 0, 120, 130), (123, 0, 65, 63.5), (123, 66.5, 65, 63.5),
+                                   (0, 133, 60.67, 70), (63.67, 133, 60.67, 70), (127.33, 133, 60.67, 70),
+                                   (0, 206, 92.5, 69), (95.5, 206, 92.5, 69)])),
+    _style(MONT, "mont-a4-titulo", "Folha A4 com título", "Quatro fotos e um título manuscrito embaixo.",
+           width_mm=200, height_mm=287, **_frame(6, bottom=24), gap_mm=0, cut="none", rotate_to_fit=False,
+           caption="text", caption_font="hand", caption_size_mm=11, cells=_grid(188, 257, 2, 2, 4)),
+    _style(MONT, "mont-a4-mural", "Mural de Polaroids", "Seis Polaroids inclinadas sobre fundo kraft.",
+           width_mm=200, height_mm=287, **_frame(6), frame_color="#d9c4a0", gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=3.5, cell_border_bottom_mm=12, cell_border_color="#fbfaf7", cell_shadow=True,
+           cells=_boxes(188, 275, [(4, 4, 82, 86, -5), (100, 8, 82, 86, 4), (8, 96, 82, 86, 3),
+                                   (96, 94, 82, 86, -4), (3, 186, 82, 86, -3), (101, 184, 82, 86, 5)])),
+    # Retrô e efeitos
+    _style(RETRO, "retro", "Retrô anos 70", "Sépia desbotado e quente, granulado, vinheta e cantos arredondados.",
+           width_mm=89, height_mm=89, shape="rounded", corner_mm=4, **_frame(4), frame_color="#f3ecdc",
+           filter="vintage", grain=0.2, vignette=0.3, cut="lines"),
+    _style(RETRO, "sepia-antiga", "Foto antiga", "Sépia com moldura creme, filete marrom e granulado leve.",
+           width_mm=80, height_mm=100, **_frame(7), frame_color="#efe4cc", inner_line_mm=0.5, inner_line_color="#6b4f2a",
+           filter="sepia", grain=0.15, vignette=0.25, cut="lines"),
+    _style(RETRO, "pb-classico", "Preto e branco clássico", "P&B com alto contraste e borda branca.",
+           width_mm=89, height_mm=89, **_frame(4), filter="bw"),
+    _style(RETRO, "lomo", "Lomo", "Vinheta forte e saturação alta, quadrado de 64 mm.",
+           width_mm=64, height_mm=64, filter="lomo", vignette=0.55),
+    # Adesivos
+    _style(ADESIVOS, "adesivo-redondo", "Adesivo redondo", "Círculo de 5 cm com borda branca de 2 mm.",
+           width_mm=50, height_mm=50, shape="circle", **_frame(2), filter="vivid", gap_mm=4, cut="lines"),
+    _style(ADESIVOS, "adesivo-oval", "Adesivo oval", "Oval de 6×4,2 cm com borda branca.",
+           width_mm=60, height_mm=42, shape="circle", **_frame(2), filter="vivid", gap_mm=4, cut="lines"),
+    _style(ADESIVOS, "adesivo-coracao", "Adesivo coração", "Coração com borda branca.",
+           width_mm=50, height_mm=46, shape="heart", **_frame(2.5), filter="vivid", gap_mm=4, cut="lines", rotate_to_fit=False),
+    _style(ADESIVOS, "adesivo-estrela", "Adesivo estrela", "Estrela de 5,5 cm com borda branca.",
+           width_mm=55, height_mm=55, shape="star", **_frame(3), filter="vivid", gap_mm=3, cut="lines"),
+    _style(ADESIVOS, "adesivo-contorno", "Adesivo com contorno", "Contorno colorido em volta da borda branca.",
+           width_mm=50, height_mm=50, shape="rounded", corner_mm=6, **_frame(2), outline_mm=1.5, outline_color="#f59e0b",
            filter="vivid", gap_mm=4, cut="lines"),
-    _style("cabine", "Cabine de fotos", "Tira de 50×140 mm com 4 fotos seguidas.",
-           width_mm=50, height_mm=140, frame_top=3, frame_right=3, frame_bottom=12, frame_left=3, photos_per_piece=4, cell_gap_mm=3,
-           filter="bw", caption="text", caption_size_mm=4, gap_mm=3, cut="lines", rotate_to_fit=False),
-    _style("postal", "Cartão-postal", "100×140 mm com área de legenda.",
-           width_mm=100, height_mm=140, frame_top=4, frame_right=4, frame_bottom=20, frame_left=4,
-           caption="text", caption_font="hand", caption_size_mm=8, gap_mm=0, cut="marks", rotate_to_fit=False),
-    _style("marcador", "Marcador de página", "45×140 mm: foto em cima e faixa de texto embaixo.",
-           width_mm=45, height_mm=140, frame_top=3, frame_right=3, frame_bottom=40, frame_left=3,
-           caption="text", caption_font="hand", caption_size_mm=7, gap_mm=3, cut="lines", rotate_to_fit=False),
-    _style("contato", "Folha de contato", "Miniaturas com o nome do arquivo, para revisar a pasta.",
-           width_mm=37, height_mm=38, frame_top=1, frame_right=1, frame_bottom=5, frame_left=1, fit="contain",
-           caption="filename", caption_size_mm=2.4, gap_mm=3, cut="none", rotate_to_fit=False),
+    # Revelação e documentos
+    _style(REVEL, "foto-10x15", "Foto 10×15", "Tamanho de revelação, sem efeito.", width_mm=100, height_mm=150, gap_mm=0),
+    _style(REVEL, "foto-13x18", "Foto 13×18", "Para porta-retrato médio.", width_mm=130, height_mm=180, gap_mm=0),
+    _style(REVEL, "foto-3x4", "Foto 3×4 (documento)", "30×40 mm com marcas de corte.", width_mm=30, height_mm=40, gap_mm=2),
+    # Cartas e papelaria
+    _style(PAPEL, "carta-tcg", "Carta TCG", "63×88 mm com cantos de carta: artes próprias e proxies.",
+           width_mm=63, height_mm=88, shape="rounded", rotate_to_fit=False),
+    _style(PAPEL, "postal", "Cartão-postal", "100×140 mm com área de legenda.",
+           width_mm=100, height_mm=140, **_frame(4, bottom=20),
+           caption="text", caption_font="hand", caption_size_mm=8, gap_mm=0, rotate_to_fit=False),
+    _style(PAPEL, "marcador", "Marcador de página", "45×140 mm: foto em cima e faixa de texto embaixo.",
+           width_mm=45, height_mm=140, **_frame(3, bottom=40),
+           caption="text", caption_font="hand", caption_size_mm=7, cut="lines", rotate_to_fit=False),
+    _style(PAPEL, "contato", "Folha de contato", "Miniaturas com o nome do arquivo, para revisar a pasta.",
+           width_mm=37, height_mm=38, **_frame(1, bottom=5), fit="contain",
+           caption="filename", caption_size_mm=2.4, cut="none", rotate_to_fit=False),
 ]
 STYLES_BY_ID = {s.id: s for s in STYLES}
+GROUPS: list[str] = list(dict.fromkeys(s.group for s in STYLES))
+
+
+# ---------- formas ----------
+
+
+@cache
+def shape_outline(shape: str) -> tuple[tuple[float, float], ...]:
+    """Contorno das formas de polígono, em fração da caixa (0 a 1). Serve à máscara, ao corte e à tela."""
+    if shape == "hexagon":
+        return ((0, 0.5), (0.25, 0), (0.75, 0), (1, 0.5), (0.75, 1), (0.25, 1))
+    if shape == "star":
+        pts = []
+        for k in range(10):
+            r = 0.5 if k % 2 == 0 else 0.2
+            a = math.radians(-90 + k * 36)
+            pts.append((0.5 + r * math.cos(a), 0.5 + r * math.sin(a)))
+    elif shape == "heart":
+        pts = []
+        for i in range(96):
+            t = 2 * math.pi * i / 96
+            pts.append((16 * math.sin(t) ** 3, -(13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))))
+    else:
+        return ()
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, y0, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+    return tuple((round((x - x0) / w, 4), round((y - y0) / h, 4)) for x, y in pts)
+
+
+def _shape_mask(size: tuple[int, int], shape: str, radius: int, inset: int = 0) -> Image.Image:
+    mask = Image.new("L", size, 0)
+    d = ImageDraw.Draw(mask)
+    w, h = size
+    box = (inset, inset, w - 1 - inset, h - 1 - inset)
+    if shape == "circle":
+        d.ellipse(box, fill=255)
+    elif shape == "rounded" and radius > 0:
+        d.rounded_rectangle(box, radius=max(0, radius - inset), fill=255)
+    elif shape in POLYGON_SHAPES:
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        d.polygon([(box[0] + x * bw, box[1] + y * bh) for x, y in shape_outline(shape)], fill=255)
+    else:
+        d.rectangle(box, fill=255)
+        if shape == "stamp":  # picote: meias-luas ao longo das bordas
+            r = max(1, round(min(w, h) * 0.022))
+            step = r * 3
+            for x in range(step // 2 + inset, w - inset, step):
+                d.ellipse((x - r, inset - r, x + r, inset + r), fill=0)
+                d.ellipse((x - r, h - 1 - inset - r, x + r, h - 1 - inset + r), fill=0)
+            for y in range(step // 2 + inset, h - inset, step):
+                d.ellipse((inset - r, y - r, inset + r, y + r), fill=0)
+                d.ellipse((w - 1 - inset - r, y - r, w - 1 - inset + r, y + r), fill=0)
+    return mask
 
 
 # ---------- folha ----------
@@ -171,12 +361,13 @@ def compute_photo_layout(style: PhotoStyle) -> dict:
         "rows": rows,
         "slots": slots,
         "marks": marks,
+        "outline": [list(p) for p in shape_outline(style.shape)],  # linha de corte das formas de polígono
         "warnings": warnings,
     }
 
 
 def pieces_of(style: PhotoStyle, items: list[PhotoItem]) -> list[list[PhotoItem]]:
-    """Cópias em sequência; na cabine de fotos, cada peça leva `photos_per_piece` fotos seguidas."""
+    """Cópias em sequência; em montagens e na cabine, cada peça leva `photos_per_piece` fotos seguidas."""
     flat = [it for it in items for _ in range(it.copies)]
     n = style.photos_per_piece
     return [flat[i : i + n] for i in range(0, len(flat), n)]
@@ -239,6 +430,10 @@ def _px(value_mm: float, dpi: int) -> int:
     return max(1, round(value_mm / 25.4 * dpi))
 
 
+def _px0(value_mm: float, dpi: int) -> int:
+    return _px(value_mm, dpi) if value_mm > 0 else 0
+
+
 def _font(style: PhotoStyle, size_px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     paths = [str(FONTS / "Caveat.ttf")] if style.caption_font == "hand" else SANS_FONTS
     for p in paths:
@@ -266,19 +461,6 @@ def _place(src: Image.Image, item: PhotoItem, size: tuple[int, int], fit: str, b
     return cell
 
 
-def _shape_mask(size: tuple[int, int], shape: str, radius: int) -> Image.Image:
-    mask = Image.new("L", size, 0)
-    d = ImageDraw.Draw(mask)
-    w, h = size
-    if shape == "circle":
-        d.ellipse((0, 0, w - 1, h - 1), fill=255)
-    elif shape == "rounded" and radius > 0:
-        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=radius, fill=255)
-    else:
-        mask.paste(255, (0, 0, w, h))
-    return mask
-
-
 def _draw_caption(piece: Image.Image, text: str, style: PhotoStyle, dpi: int, area: tuple[int, int, int, int]) -> None:
     if not text.strip():
         return
@@ -299,47 +481,141 @@ def _draw_caption(piece: Image.Image, text: str, style: PhotoStyle, dpi: int, ar
     draw.text(((x0 + x1) / 2, (y0 + y1) / 2), text, font=font, fill=style.caption_color, anchor="mm")
 
 
+def _draw_line(piece: Image.Image, style: PhotoStyle, dpi: int, box: tuple[int, int, int, int], radius: int) -> None:
+    """Filete da moldura clássica, acompanhando a forma da peça."""
+    d = ImageDraw.Draw(piece)
+    width = _px(style.inner_line_mm, dpi)
+    color = style.inner_line_color
+    if style.shape == "circle":
+        d.ellipse(box, outline=color, width=width)
+    elif style.shape in POLYGON_SHAPES:
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        pts = [(box[0] + x * bw, box[1] + y * bh) for x, y in shape_outline(style.shape)]
+        d.line([*pts, pts[0]], fill=color, width=width, joint="curve")
+    elif style.shape == "rounded" and radius > 0:
+        d.rounded_rectangle(box, radius=radius, outline=color, width=width)
+    else:
+        d.rectangle(box, outline=color, width=width)
+
+
+def _draw_decor(piece: Image.Image, style: PhotoStyle, dpi: int) -> Image.Image:
+    W, H = piece.size
+    if style.decor == "film":  # furos do negativo nas faixas de cima e de baixo
+        d = ImageDraw.Draw(piece)
+        hw, hh, pitch = _px(2, dpi), _px(1.5, dpi), _px(4, dpi)
+        for band_top, band_h in ((0, _px0(style.frame_top, dpi)), (H - _px0(style.frame_bottom, dpi), _px0(style.frame_bottom, dpi))):
+            if band_h < hh * 1.6:
+                continue
+            y = band_top + (band_h - hh) // 2
+            for x in range(pitch // 2, W - hw, pitch):
+                d.rounded_rectangle((x, y, x + hw, y + hh), radius=max(1, hh // 4), fill="#f4f4f5")
+    elif style.decor == "tape":  # fita adesiva translúcida no alto, um pouco torta
+        tw, th = round(W * 0.4), _px(9, dpi)
+        tape = Image.new("RGBA", (tw, th), (224, 210, 172, 215))
+        tape = tape.rotate(-4, expand=True, resample=Image.Resampling.BICUBIC)
+        tape = tape.crop((0, th // 3, tape.width, tape.height))  # um terço da fita passa da borda
+        base = piece.convert("RGBA")
+        base.alpha_composite(tape, ((W - tape.width) // 2, 0))
+        return base.convert("RGB")
+    return piece
+
+
 @dataclass
 class Source:
     image: Image.Image
     name: str
 
 
+def _cell_boxes(style: PhotoStyle, area: tuple[int, int, int, int], dpi: int) -> list[tuple[int, int, int, int, float]]:
+    """Caixas (x, y, largura, altura, inclinação) em pixels de cada foto da peça."""
+    left, top, right, bottom = area
+    iw, ih = right - left, bottom - top
+    if style.cells:
+        return [(left + round(c.x * iw), top + round(c.y * ih), max(1, round(c.w * iw)), max(1, round(c.h * ih)), c.angle)
+                for c in style.cells]
+    n = style.photos_per_piece
+    gap = _px(style.cell_gap_mm, dpi) if n > 1 else 0
+    ch = max(1, (ih - gap * (n - 1)) // n)
+    return [(left, top + i * (ch + gap), max(1, iw), ch, 0.0) for i in range(n)]
+
+
 def render_piece(style: PhotoStyle, cells: list[tuple[PhotoItem, Source]], dpi: int) -> Image.Image:
-    """Uma peça inteira (moldura, fotos com efeito, legenda) como imagem RGB, no tamanho real em `dpi`."""
+    """Uma peça inteira (moldura, fotos com efeito, legenda, enfeites) como imagem RGB, no tamanho real em `dpi`."""
     W, H = _px(style.width_mm, dpi), _px(style.height_mm, dpi)
     piece = Image.new("RGB", (W, H), "white")
     radius = _px(style.corner_mm, dpi) if style.shape == "rounded" else 0
-    piece.paste(Image.new("RGB", (W, H), style.frame_color), (0, 0), _shape_mask((W, H), style.shape, radius))
-    left, top = _px(style.frame_left, dpi) if style.frame_left else 0, _px(style.frame_top, dpi) if style.frame_top else 0
-    right = W - (_px(style.frame_right, dpi) if style.frame_right else 0)
-    bottom = H - (_px(style.frame_bottom, dpi) if style.frame_bottom else 0)
-    n = style.photos_per_piece
-    gap = _px(style.cell_gap_mm, dpi) if n > 1 else 0
-    cell_h = max(1, (bottom - top - gap * (n - 1)) // n)
-    cell_w = max(1, right - left)
-    no_frame = not (style.frame_top or style.frame_right or style.frame_bottom or style.frame_left)
-    for i, (item, src) in enumerate(cells[:n]):
-        cell = _place(src.image, item, (cell_w, cell_h), style.fit, style.frame_color)
-        cell = apply_filter(cell, style.filter)
-        cell = apply_vignette(cell, style.vignette)
-        cell = apply_grain(cell, style.grain)
-        y = top + i * (cell_h + gap)
-        if style.shape == "circle":
-            mask = _shape_mask((cell_w, cell_h), "circle", 0)
-        elif style.shape == "rounded" and no_frame:
-            mask = _shape_mask((cell_w, cell_h), "rounded", radius)
+    outline = _px0(style.outline_mm, dpi)
+    if outline:
+        piece.paste(Image.new("RGB", (W, H), style.outline_color), (0, 0), _shape_mask((W, H), style.shape, radius))
+    piece.paste(Image.new("RGB", (W, H), style.frame_color), (0, 0), _shape_mask((W, H), style.shape, radius, outline))
+    left, top = outline + _px0(style.frame_left, dpi), outline + _px0(style.frame_top, dpi)
+    right, bottom = W - outline - _px0(style.frame_right, dpi), H - outline - _px0(style.frame_bottom, dpi)
+    framed = left > outline or top > outline or right < W - outline or bottom < H - outline
+    montage = bool(style.cells)
+    border, border_bottom = _px0(style.cell_border_mm, dpi), _px0(style.cell_border_mm + style.cell_border_bottom_mm, dpi)
+    for (x, y, cw, ch, angle), (item, src) in zip(_cell_boxes(style, (left, top, right, bottom), dpi), cells):
+        pw, ph = max(1, cw - 2 * border), max(1, ch - border - border_bottom)
+        photo = _place(src.image, item, (pw, ph), style.fit, style.frame_color)
+        photo = apply_grain(apply_vignette(apply_filter(photo, style.filter), style.vignette), style.grain)
+        if montage:
+            cell_radius = _px(style.corner_mm, dpi) if style.cell_shape == "rounded" else 0
+            if border or border_bottom:  # cada foto com a própria borda (Polaroids do mural)
+                card = Image.new("RGB", (cw, ch), style.cell_border_color)
+                card.paste(photo, (border, border))
+                photo = card
+            mask = _shape_mask(photo.size, style.cell_shape, cell_radius)
+        elif style.shape in ("circle", *POLYGON_SHAPES):
+            mask = _shape_mask(photo.size, style.shape, 0)
+        elif style.shape == "rounded" and not framed:
+            mask = _shape_mask(photo.size, "rounded", max(0, radius - outline))
         else:
             mask = None
-        piece.paste(cell, (left, y), mask)
+        if angle or style.cell_shadow:
+            layer = photo.convert("RGBA")
+            layer.putalpha(mask or Image.new("L", photo.size, 255))
+            if angle:
+                layer = layer.rotate(-angle, expand=True, resample=Image.Resampling.BICUBIC)
+            px, py = x + (cw - layer.width) // 2, y + (ch - layer.height) // 2
+            if style.cell_shadow:
+                blur = _px(1.2, dpi)
+                shadow = Image.new("L", (layer.width + 4 * blur, layer.height + 4 * blur), 0)
+                shadow.paste(layer.getchannel("A").point(lambda v: v * 0.45), (2 * blur, 2 * blur))
+                shadow = shadow.filter(ImageFilter.GaussianBlur(blur))
+                off = _px(0.8, dpi)
+                piece.paste((0, 0, 0), (px - 2 * blur + off, py - 2 * blur + off), shadow)
+            piece.paste(layer, (px, py), layer)
+        else:
+            piece.paste(photo, (x, y), mask)
+    if style.inner_line_mm > 0:
+        half = min(left - outline, top - outline, W - outline - right, H - outline - bottom) // 2
+        _draw_line(piece, style, dpi, (left - half, top - half, right + half, bottom + half), max(0, radius - outline - half))
     if style.caption != "none" and cells:
         first = cells[0]
         text = first[1].name.rsplit(".", 1)[0] if style.caption == "filename" else first[0].caption
-        _draw_caption(piece, text, style, dpi, (left, bottom, right, H))
-    return piece
+        _draw_caption(piece, text, style, dpi, (left, bottom, right, H - outline))
+    return _draw_decor(piece, style, dpi)
 
 
 # ---------- PDF ----------
+
+
+def _cut_line(c: canvas.Canvas, style: PhotoStyle, x: float, y: float, w: float, h: float, rotated: bool) -> None:
+    radius = style.corner_mm * mm if style.shape == "rounded" else 0
+    if style.shape == "circle":
+        c.ellipse(x, y, x + w, y + h, stroke=1, fill=0)
+    elif style.shape in POLYGON_SHAPES:
+        path = c.beginPath()
+        for i, (px, py) in enumerate(shape_outline(style.shape)):
+            if rotated:  # a peça foi girada 90° para caber mais na folha
+                px, py = py, 1 - px
+            pt = (x + px * w, y + (1 - py) * h)
+            path.moveTo(*pt) if i == 0 else path.lineTo(*pt)
+        path.close()
+        c.drawPath(path, stroke=1, fill=0)
+    elif radius:
+        c.roundRect(x, y, w, h, radius, stroke=1, fill=0)
+    else:
+        c.rect(x, y, w, h, stroke=1, fill=0)
 
 
 def render_photo_pdf(style: PhotoStyle, pieces: list[list[tuple[PhotoItem, Source]]], title: str = "Estúdio de fotos") -> bytes:
@@ -352,7 +628,6 @@ def render_photo_pdf(style: PhotoStyle, pieces: list[list[tuple[PhotoItem, Sourc
     c = canvas.Canvas(buf, pagesize=(PAGE_W * mm, PAGE_H * mm))
     c.setTitle(title)
     c.setAuthor("Pokédex TCG (local)")
-    radius = style.corner_mm * mm if style.shape == "rounded" else 0
     pages = [pieces[i : i + per_page] for i in range(0, len(pieces), per_page)] or [[]]
     for page in pages:
         for slot, cells in zip(layout["slots"], page):
@@ -368,12 +643,7 @@ def render_photo_pdf(style: PhotoStyle, pieces: list[list[tuple[PhotoItem, Sourc
                 c.setStrokeColor(HexColor("#a1a1aa"))
                 c.setLineWidth(0.25)
                 c.setDash(2, 2)
-                if style.shape == "circle":
-                    c.ellipse(x, y, x + pw * mm, y + ph * mm, stroke=1, fill=0)
-                elif radius:
-                    c.roundRect(x, y, pw * mm, ph * mm, radius, stroke=1, fill=0)
-                else:
-                    c.rect(x, y, pw * mm, ph * mm, stroke=1, fill=0)
+                _cut_line(c, style, x, y, pw * mm, ph * mm, layout["rotated"])
                 c.setDash()
         if layout["marks"]:
             c.setStrokeColor(HexColor("#000000"))
