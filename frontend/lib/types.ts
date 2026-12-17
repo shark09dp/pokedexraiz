@@ -193,6 +193,7 @@ export interface PrintLayout {
   per_page: number;
   slots: { x: number; y: number }[];
   marks: { x1: number; y1: number; x2: number; y2: number }[];
+  outline: [number, number][];
   warnings: string[];
 }
 
@@ -292,19 +293,34 @@ export interface AiStatus {
 
 export type PhotoFilter = "none" | "vivid" | "bw" | "sepia" | "vintage" | "seventies" | "lomo" | "warm" | "cool" | "high_contrast";
 
+export interface PhotoCell {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  angle: number;
+}
+
+/** Campos marcados como opcionais podem faltar em estilos salvos antes dos grupos e das montagens. */
 export interface PhotoStyle {
   id: string;
+  group?: string;
   name: string;
   description: string;
   width_mm: number;
   height_mm: number;
-  shape: "rect" | "rounded" | "circle";
+  shape: "rect" | "rounded" | "circle" | "heart" | "hexagon" | "star" | "stamp";
   corner_mm: number;
   frame_top: number;
   frame_right: number;
   frame_bottom: number;
   frame_left: number;
   frame_color: string;
+  outline_mm?: number;
+  outline_color?: string;
+  inner_line_mm?: number;
+  inner_line_color?: string;
+  decor?: "none" | "film" | "tape";
   fit: "cover" | "contain";
   filter: PhotoFilter;
   grain: number;
@@ -314,6 +330,12 @@ export interface PhotoStyle {
   caption_size_mm: number;
   caption_color: string;
   photos_per_piece: number;
+  cells?: PhotoCell[];
+  cell_shape?: "rect" | "rounded" | "circle";
+  cell_border_mm?: number;
+  cell_border_bottom_mm?: number;
+  cell_border_color?: string;
+  cell_shadow?: boolean;
   cell_gap_mm: number;
   gap_mm: number;
   margin_mm: number;
@@ -345,5 +367,6 @@ export interface PhotoLayout {
   per_page: number;
   slots: { x: number; y: number }[];
   marks: { x1: number; y1: number; x2: number; y2: number }[];
+  outline: [number, number][];
   warnings: string[];
 }

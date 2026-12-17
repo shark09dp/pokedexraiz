@@ -15,6 +15,20 @@ import { api, downloadBlob } from "@/lib/api";
 import type { PhotoItem, PhotoLayout, PhotoMeta, PhotoStyle } from "@/lib/types";
 
 const STORAGE = "photo-studio";
+const SHAPES: Record<PhotoStyle["shape"], string> = {
+  rect: "Retângulo",
+  rounded: "Cantos arredondados",
+  circle: "Círculo / oval",
+  heart: "Coração",
+  hexagon: "Hexágono",
+  star: "Estrela",
+  stamp: "Selo picotado",
+};
+const CLIP = {
+  heart: "path('M24 44 C4 30 0 18 6 9 C12 0 22 2 24 10 C26 2 36 0 42 9 C48 18 44 30 24 44 Z')",
+  hexagon: "polygon(0 50%, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%)",
+  star: "polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)",
+};
 const IMAGE_EXT = /\.(jpe?g|png|webp|heic|heif|bmp|gif|tiff?)$/i;
 const THUMB: Partial<PhotoStyle> = {
   width_mm: 30,
@@ -75,7 +89,7 @@ async function filesFromDrop(items: DataTransferItemList): Promise<File[]> {
 
 export default function PhotoStudio() {
   const toast = useToast();
-  const { data: catalog } = useSWR<{ styles: PhotoStyle[]; filters: Record<string, string> }>("/api/photos/styles");
+  const { data: catalog } = useSWR<{ styles: PhotoStyle[]; groups: string[]; filters: Record<string, string> }>("/api/photos/styles");
   const { data: presets, mutate: mutatePresets } = useSWR<{ id: number; name: string; style: PhotoStyle }[]>("/api/photos/presets");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PhotoMeta[]>([]);
@@ -90,6 +104,7 @@ export default function PhotoStudio() {
   const [drag, setDrag] = useState(false);
   const restored = useRef(false);
   const [previewStyle, setPreviewStyle] = useState<PhotoStyle | null>(null);
+  const [group, setGroup] = useState<string | null>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const filesRef = useRef<HTMLInputElement>(null);
 
@@ -263,7 +278,8 @@ export default function PhotoStudio() {
     mutatePresets();
   };
 
-  const firstPhoto = chosen[0];
+  const activeGroup = group ?? (catalog?.groups.includes(style?.group ?? "") ? style?.group : catalog?.groups[0]);
+  const montage = !!style && style.photos_per_piece > 1;
   const set = <K extends keyof PhotoStyle>(k: K, v: PhotoStyle[K]) => style && setStyle({ ...style, [k]: v });
   const editingItem = editing ? settings[editing] : null;
 
@@ -382,17 +398,30 @@ export default function PhotoStudio() {
 
           <section>
             <h3 className="label mb-2">Estilo</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {catalog?.styles.map((s) => (
-                <StyleCard
-                  key={s.id}
-                  s={s}
-                  active={style?.id === s.id && style.name === s.name}
-                  sessionId={sessionId}
-                  sample={firstPhoto}
-                  onPick={() => setStyle(s)}
-                />
+            <div className="mb-2 flex flex-wrap gap-1">
+              {catalog?.groups.map((g) => (
+                <button
+                  key={g}
+                  className={clsx("chip text-[11.5px]", activeGroup === g && "bg-accent-600 text-white ring-0 hover:bg-accent-600")}
+                  onClick={() => setGroup(g)}
+                >
+                  {g} <span className="opacity-60">{catalog.styles.filter((s) => s.group === g).length}</span>
+                </button>
               ))}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {catalog?.styles
+                .filter((s) => s.group === activeGroup)
+                .map((s) => (
+                  <StyleCard
+                    key={s.id}
+                    s={s}
+                    active={style?.id === s.id && style.name === s.name}
+                    sessionId={sessionId}
+                    samples={chosen}
+                    onPick={() => setStyle(s)}
+                  />
+                ))}
             </div>
             {!!presets?.length && (
               <>
@@ -427,6 +456,23 @@ export default function PhotoStudio() {
               <p className="text-[12px] text-zinc-500">
                 {style.description} · {style.width_mm}×{style.height_mm} mm
               </p>
+              {montage && (
+                <p className="rounded-md bg-accent-50 px-2.5 py-1.5 text-[12px] text-accent-800 dark:bg-accent-500/10 dark:text-accent-200">
+                  Cada peça leva {style.photos_per_piece} fotos, na ordem da lista: arraste as miniaturas para escolher a posição de cada uma.
+                </p>
+              )}
+              {!style.cells?.length && style.photos_per_piece === 1 && (
+                <label className="block">
+                  <span className="text-[12.5px]">Forma</span>
+                  <select className="input mt-1" value={style.shape} onChange={(e) => set("shape", e.target.value as PhotoStyle["shape"])}>
+                    {Object.entries(SHAPES).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label className="block">
                 <span className="text-[12.5px]">Efeito</span>
                 <select className="input mt-1" value={style.filter} onChange={(e) => set("filter", e.target.value as PhotoStyle["filter"])}>
@@ -458,7 +504,7 @@ export default function PhotoStudio() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
-                  <span className="text-[12.5px]">Cor da moldura</span>
+                  <span className="text-[12.5px]">{style.cells?.length ? "Cor do fundo" : "Cor da moldura"}</span>
                   <input className="input mt-1 h-8 p-1" type="color" value={style.frame_color} onChange={(e) => set("frame_color", e.target.value)} />
                 </label>
                 <label className="block">
@@ -470,6 +516,43 @@ export default function PhotoStudio() {
                   </select>
                 </label>
               </div>
+              {(!!style.outline_mm || !!style.inner_line_mm || !!style.cell_border_mm) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {!!style.outline_mm && (
+                    <label className="block">
+                      <span className="text-[12.5px]">Cor do contorno</span>
+                      <input
+                        className="input mt-1 h-8 p-1"
+                        type="color"
+                        value={style.outline_color ?? "#18181b"}
+                        onChange={(e) => set("outline_color", e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {!!style.inner_line_mm && (
+                    <label className="block">
+                      <span className="text-[12.5px]">Cor do filete</span>
+                      <input
+                        className="input mt-1 h-8 p-1"
+                        type="color"
+                        value={style.inner_line_color ?? "#a16207"}
+                        onChange={(e) => set("inner_line_color", e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {!!style.cell_border_mm && (
+                    <label className="block">
+                      <span className="text-[12.5px]">Borda das fotos</span>
+                      <input
+                        className="input mt-1 h-8 p-1"
+                        type="color"
+                        value={style.cell_border_color ?? "#ffffff"}
+                        onChange={(e) => set("cell_border_color", e.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
               <Slider label="Espaçamento" value={style.gap_mm} min={0} max={10} step={0.5} unit="mm" onChange={(v) => set("gap_mm", v)} />
               <Slider label="Margem" value={style.margin_mm} min={0} max={20} step={0.5} unit="mm" onChange={(v) => set("margin_mm", v)} />
               {catalog.styles.find((s) => s.id === style.id) && (
@@ -606,16 +689,18 @@ function StyleCard({
   s,
   active,
   sessionId,
-  sample,
+  samples,
   onPick,
 }: {
   s: PhotoStyle;
   active: boolean;
   sessionId: string | null;
-  sample?: PhotoItem;
+  samples: PhotoItem[];
   onPick: () => void;
 }) {
   const ratio = s.width_mm / s.height_mm;
+  // montagens mostram as primeiras fotos da lista, cada uma na sua posição
+  const items = samples.length ? Array.from({ length: s.photos_per_piece }, (_, i) => samples[i % samples.length]) : [];
   return (
     <button
       onClick={onPick}
@@ -625,9 +710,9 @@ function StyleCard({
       )}
     >
       <div className="flex h-16 items-center justify-center rounded bg-zinc-100 dark:bg-zinc-800">
-        {sessionId && sample ? (
+        {sessionId && items.length ? (
           <div style={{ height: ratio >= 1 ? `${56 / ratio}px` : "56px", width: ratio >= 1 ? "56px" : `${56 * ratio}px` }} className="shadow-sm">
-            <PieceImage sessionId={sessionId} style={s} items={Array.from({ length: s.photos_per_piece }, () => sample)} dpi={20} />
+            <PieceImage sessionId={sessionId} style={s} items={items} dpi={s.width_mm > 120 ? 12 : 20} />
           </div>
         ) : (
           <div
@@ -636,6 +721,7 @@ function StyleCard({
               height: ratio >= 1 ? `${48 / ratio}px` : "48px",
               width: ratio >= 1 ? "48px" : `${48 * ratio}px`,
               borderRadius: s.shape === "circle" ? "50%" : s.shape === "rounded" ? "4px" : 0,
+              clipPath: s.shape === "heart" || s.shape === "hexagon" || s.shape === "star" ? CLIP[s.shape] : undefined,
               borderBottomWidth: s.frame_bottom > 8 ? 8 : 1,
             }}
           />
@@ -649,7 +735,7 @@ function StyleCard({
 
 function PhotoSheet({ page, layout, style, sessionId }: { page: PhotoItem[][]; layout: PhotoLayout; style: PhotoStyle; sessionId: string }) {
   const { width: pw, height: ph } = layout.piece;
-  const radius = style.shape === "circle" ? "50%" : style.shape === "rounded" ? `${style.corner_mm}mm` : 0;
+  const big = style.width_mm > 120 || style.height_mm > 160; // montagens de folha inteira pedem mais resolução na prévia
   return (
     <div className="sheet shadow-pop">
       {page.map((items, i) => {
@@ -664,11 +750,9 @@ function PhotoSheet({ page, layout, style, sessionId }: { page: PhotoItem[][]; l
                 transform: `translate(-50%, -50%)${layout.rotated ? " rotate(-90deg)" : ""}`,
               }}
             >
-              <PieceImage sessionId={sessionId} style={style} items={items} dpi={40} />
+              <PieceImage sessionId={sessionId} style={style} items={items} dpi={big ? 75 : 40} />
+              {style.cut === "lines" && <CutLine style={style} outline={layout.outline} />}
             </div>
-            {style.cut === "lines" && (
-              <div className="pointer-events-none absolute inset-0" style={{ outline: "0.25pt dashed #a1a1aa", borderRadius: radius }} />
-            )}
           </div>
         );
       })}
@@ -680,6 +764,24 @@ function PhotoSheet({ page, layout, style, sessionId }: { page: PhotoItem[][]; l
         </svg>
       )}
     </div>
+  );
+}
+
+/** Linha tracejada de corte com a forma da peça (a mesma do PDF). */
+function CutLine({ style, outline }: { style: PhotoStyle; outline: [number, number][] }) {
+  const w = style.width_mm;
+  const h = style.height_mm;
+  const common = { fill: "none", stroke: "#a1a1aa", strokeWidth: 0.09, strokeDasharray: "0.7 0.7" };
+  return (
+    <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+      {outline.length ? (
+        <polygon points={outline.map(([x, y]) => `${x * w},${y * h}`).join(" ")} {...common} />
+      ) : style.shape === "circle" ? (
+        <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} {...common} />
+      ) : (
+        <rect x={0} y={0} width={w} height={h} rx={style.shape === "rounded" ? style.corner_mm : 0} {...common} />
+      )}
+    </svg>
   );
 }
 

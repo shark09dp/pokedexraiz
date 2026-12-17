@@ -8,10 +8,34 @@ import { PieceImage } from "./PieceImage";
 
 const clamp = (v: number) => Math.max(-1, Math.min(1, Math.round(v * 100) / 100));
 
+/** Numa montagem, o enquadramento é ajustado na proporção da primeira posição, sem moldura. */
+function editStyle(style: PhotoStyle): PhotoStyle {
+  const first = style.cells?.[0];
+  if (!first) return style;
+  const innerW = style.width_mm - style.frame_left - style.frame_right;
+  const innerH = style.height_mm - style.frame_top - style.frame_bottom;
+  return {
+    ...style,
+    width_mm: Math.max(10, Math.round(first.w * innerW * 10) / 10),
+    height_mm: Math.max(10, Math.round(first.h * innerH * 10) / 10),
+    shape: "rect",
+    frame_top: 0,
+    frame_right: 0,
+    frame_bottom: 0,
+    frame_left: 0,
+    outline_mm: 0,
+    inner_line_mm: 0,
+    decor: "none",
+    caption: "none",
+    cells: [],
+    photos_per_piece: 1,
+  };
+}
+
 /** Ajustes de uma foto: enquadramento (arrastar), zoom, giro, legenda e cópias. */
 export function PhotoEditor({
   sessionId,
-  style,
+  style: pieceStyle,
   item,
   name,
   perPage,
@@ -29,6 +53,8 @@ export function PhotoEditor({
   const box = useRef<HTMLDivElement>(null);
   const start = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const [shift, setShift] = useState({ x: 0, y: 0 });
+  const montage = !!pieceStyle.cells?.length;
+  const style = editStyle(pieceStyle);
   const ratio = style.width_mm / style.height_mm;
   const height = ratio >= 1 ? 340 / ratio : 340;
   const width = ratio >= 1 ? 340 : 340 * ratio;
@@ -59,7 +85,10 @@ export function PhotoEditor({
       <h2 className="truncate text-[15px] font-semibold" title={name}>
         Ajustar {name}
       </h2>
-      <p className="mt-0.5 text-[12px] text-zinc-500">Arraste a foto para escolher o enquadramento.</p>
+      <p className="mt-0.5 text-[12px] text-zinc-500">
+        Arraste a foto para escolher o enquadramento.
+        {montage && " Na montagem, cada posição recorta a foto na própria proporção; a prévia usa a primeira."}
+      </p>
       <div className="mt-3 flex justify-center rounded-lg bg-zinc-100 p-4 dark:bg-zinc-800">
         <div
           ref={box}
@@ -120,9 +149,9 @@ export function PhotoEditor({
         <button className="text-[12px] text-accent-600 hover:underline" onClick={() => onChange({ copies: Math.min(100, perPage) })}>
           Encher uma folha com esta foto ({perPage} cópias)
         </button>
-        {style.caption === "text" && (
+        {pieceStyle.caption === "text" && (
           <label className="block">
-            <span className="text-[12.5px]">Legenda</span>
+            <span className="text-[12.5px]">{pieceStyle.photos_per_piece > 1 ? "Legenda (na montagem, vale a da primeira foto)" : "Legenda"}</span>
             <input
               className="input mt-1"
               maxLength={120}
