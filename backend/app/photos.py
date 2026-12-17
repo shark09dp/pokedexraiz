@@ -53,7 +53,7 @@ class PhotoStyle(BaseModel):
     group: str = Field("Meus estilos", max_length=40)
     name: str = Field("Estilo", max_length=80)
     description: str = Field("", max_length=300)
-    width_mm: float = Field(50, ge=10, le=200)
+    width_mm: float = Field(50, ge=10, le=287)  # até A4 deitado: gira para caber na folha
     height_mm: float = Field(50, ge=10, le=287)
     shape: Shape = "rect"
     corner_mm: float = Field(3, ge=0, le=20)
@@ -62,6 +62,8 @@ class PhotoStyle(BaseModel):
     frame_bottom: float = Field(0, ge=0, le=80)
     frame_left: float = Field(0, ge=0, le=80)
     frame_color: str = Field("#ffffff", pattern=HEX)
+    pattern: Literal["none", "dots", "grid", "stripes"] = "none"  # estampa do fundo (páginas de álbum)
+    pattern_color: str = Field("#e4e4e7", pattern=HEX)
     outline_mm: float = Field(0, ge=0, le=10)  # contorno colorido por fora da moldura (adesivos)
     outline_color: str = Field("#18181b", pattern=HEX)
     inner_line_mm: float = Field(0, ge=0, le=3)  # filete no meio da moldura (moldura clássica)
@@ -71,7 +73,8 @@ class PhotoStyle(BaseModel):
     filter: Filter = "none"
     grain: float = Field(0, ge=0, le=1)
     vignette: float = Field(0, ge=0, le=1)
-    caption: Literal["none", "text", "filename"] = "none"
+    caption: Literal["none", "text", "filename", "title"] = "none"  # title: texto fixo do estilo (título da página)
+    title_text: str = Field("", max_length=80)
     caption_font: Literal["hand", "sans"] = "sans"
     caption_size_mm: float = Field(4, ge=1.5, le=15)
     caption_color: str = Field("#27272a", pattern=HEX)
@@ -82,6 +85,10 @@ class PhotoStyle(BaseModel):
     cell_border_bottom_mm: float = Field(0, ge=0, le=40)
     cell_border_color: str = Field("#ffffff", pattern=HEX)
     cell_shadow: bool = False
+    cell_captions: bool = False  # legenda de cada foto na borda de baixo dela
+    cell_corners: bool = False  # cantoneiras de álbum antigo
+    cell_corner_color: str = Field("#27272a", pattern=HEX)
+    cell_tape: bool = False  # fita adesiva no alto de cada foto
     cell_gap_mm: float = Field(3, ge=0, le=20)
     gap_mm: float = Field(3, ge=0, le=20)
     margin_mm: float = Field(5, ge=0, le=30)
@@ -129,8 +136,9 @@ def _grid(inner_w: float, inner_h: float, cols: int, rows: int, gap: float) -> l
     return _boxes(inner_w, inner_h, [(c * (cw + gap), r * (ch + gap), cw, ch) for r in range(rows) for c in range(cols)])
 
 
-IMAS, INSTANT, MONT, RETRO, ADESIVOS, REVEL, PAPEL = (
-    "Ímãs de geladeira", "Instantâneas", "Montagens", "Retrô e efeitos", "Adesivos", "Revelação e documentos", "Cartas e papelaria",
+IMAS, INSTANT, MONT, ALBUM, RETRO, ADESIVOS, REVEL, PAPEL = (
+    "Ímãs de geladeira", "Instantâneas", "Montagens", "Álbuns", "Retrô e efeitos", "Adesivos", "Revelação e documentos",
+    "Cartas e papelaria",
 )
 
 STYLES: list[PhotoStyle] = [
@@ -214,6 +222,69 @@ STYLES: list[PhotoStyle] = [
            cell_border_mm=3.5, cell_border_bottom_mm=12, cell_border_color="#fbfaf7", cell_shadow=True,
            cells=_boxes(188, 275, [(4, 4, 82, 86, -5), (100, 8, 82, 86, 4), (8, 96, 82, 86, 3),
                                    (96, 94, 82, 86, -4), (3, 186, 82, 86, -3), (101, 184, 82, 86, 5)])),
+    # Álbuns: páginas inteiras em vários tamanhos; título fixo editável nos ajustes
+    _style(ALBUM, "album-a4-classico", "Álbum clássico A4", "Fundo creme, seis fotos com borda branca e cantoneiras.",
+           width_mm=200, height_mm=287, **_frame(10), frame_color="#f5efe2", gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=2.5, cell_corners=True, cells=_grid(180, 267, 2, 3, 10)),
+    _style(ALBUM, "album-a4-preto", "Álbum antigo de página preta", "Página preta, cantoneiras prateadas e título em letra branca.",
+           width_mm=200, height_mm=287, **_frame(12, bottom=30), frame_color="#1c1917", gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=2.5, cell_corners=True, cell_corner_color="#d6d3d1", caption="title", title_text="Nossas memórias",
+           caption_font="hand", caption_size_mm=11, caption_color="#f5f5f4", cells=_grid(176, 245, 2, 2, 12)),
+    _style(ALBUM, "album-a4-scrapbook", "Scrapbook kraft A4", "Fotos tortas presas com fita, legenda em cada foto e título.",
+           width_mm=200, height_mm=287, **_frame(6, bottom=26), frame_color="#d9c4a0", gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=3, cell_border_bottom_mm=9, cell_border_color="#fbfaf7", cell_tape=True, cell_shadow=True, cell_captions=True,
+           caption="title", title_text="Diário de viagem", caption_font="hand", caption_size_mm=11,
+           cells=_boxes(188, 255, [(6, 6, 100, 82, -4), (112, 12, 72, 92, 5), (6, 98, 84, 86, 3), (96, 112, 88, 70, -3),
+                                   (32, 190, 120, 62, 2)])),
+    _style(ALBUM, "album-a4-moderno", "Moderno minimalista A4", "Branco, espaços finos, uma foto larga e quatro menores.",
+           width_mm=200, height_mm=287, **_frame(12, bottom=28), gap_mm=0, cut="none", rotate_to_fit=False,
+           caption="title", title_text="2026", caption_size_mm=7,
+           cells=_boxes(176, 247, [(0, 0, 176, 110), (0, 114, 86, 64.5), (90, 114, 86, 64.5), (0, 182.5, 86, 64.5),
+                                   (90, 182.5, 86, 64.5)])),
+    _style(ALBUM, "album-a4-viagem", "Viagem A4", "Papel quadriculado azul, Polaroids inclinadas com legenda e título.",
+           width_mm=200, height_mm=287, **_frame(6, bottom=30), frame_color="#e0f2fe", pattern="grid", pattern_color="#bae6fd",
+           gap_mm=0, cut="none", rotate_to_fit=False, cell_border_mm=3.5, cell_border_bottom_mm=11, cell_border_color="#fbfaf7",
+           cell_shadow=True, cell_captions=True, caption="title", title_text="Viagem 2026", caption_font="hand", caption_size_mm=12,
+           caption_color="#0c4a6e",
+           cells=_boxes(188, 251, [(4, 6, 88, 112, -3), (96, 2, 88, 112, 3), (2, 130, 88, 112, 2), (98, 126, 88, 112, -4)])),
+    _style(ALBUM, "album-a4-bebe", "Álbum de bebê A4", "Rosa claro com bolinhas, cantos arredondados e título manuscrito.",
+           width_mm=200, height_mm=287, **_frame(10, bottom=34), frame_color="#fdf2f8", pattern="dots", pattern_color="#fbcfe8",
+           gap_mm=0, cut="none", rotate_to_fit=False, cell_shape="rounded", corner_mm=6, cell_border_mm=3,
+           caption="title", title_text="Meu primeiro ano", caption_font="hand", caption_size_mm=12, caption_color="#be185d",
+           cells=_grid(180, 243, 2, 2, 8)),
+    _style(ALBUM, "album-a4-circulos", "Círculos A4", "Seis fotos redondas de tamanhos diferentes, fundo com bolinhas.",
+           width_mm=200, height_mm=287, **_frame(6), frame_color="#fefce8", pattern="dots", pattern_color="#fde68a",
+           gap_mm=0, cut="none", rotate_to_fit=False, cell_shape="circle", cell_border_mm=2.5,
+           cells=_boxes(188, 275, [(39, 0, 110, 110), (0, 116, 88, 88), (100, 116, 88, 88), (0, 212, 60, 60), (64, 212, 60, 60),
+                                   (128, 212, 60, 60)])),
+    _style(ALBUM, "album-a4-revista", "Revista A4 (colunas)", "Nove fotos em três colunas de alturas diferentes, como revista.",
+           width_mm=200, height_mm=287, **_frame(2), gap_mm=0, cut="none", rotate_to_fit=False,
+           cells=_boxes(196, 283, [(0, 0, 64, 90), (0, 92, 64, 70), (0, 164, 64, 119), (66, 0, 64, 120), (66, 122, 64, 80),
+                                   (66, 204, 64, 79), (132, 0, 64, 70), (132, 72, 64, 140), (132, 214, 64, 69)])),
+    _style(ALBUM, "album-paisagem-panorama", "A4 deitado: panorama + 3", "Página na horizontal com uma foto larga e três embaixo.",
+           width_mm=287, height_mm=200, **_frame(8), gap_mm=0, cut="none",
+           cells=_boxes(271, 184, [(0, 0, 271, 112), (0, 116, 88.33, 68), (91.33, 116, 88.33, 68), (182.67, 116, 88.33, 68)])),
+    _style(ALBUM, "album-paisagem-galeria", "A4 deitado: galeria escura", "Seis fotos em fundo quase preto, como galeria.",
+           width_mm=287, height_mm=200, **_frame(10), frame_color="#18181b", gap_mm=0, cut="none",
+           cells=_grid(267, 180, 3, 2, 5)),
+    _style(ALBUM, "album-20-4", "Quadrado 20×20 com 4 fotos", "Página de álbum quadrado, grade 2×2.",
+           width_mm=200, height_mm=200, **_frame(8), gap_mm=0, cells=_grid(184, 184, 2, 2, 4)),
+    _style(ALBUM, "album-20-destaque", "Quadrado 20×20 destaque + 3", "Foto alta à esquerda e três à direita.",
+           width_mm=200, height_mm=200, **_frame(8), gap_mm=0,
+           cells=_boxes(184, 184, [(0, 0, 124, 184), (128, 0, 56, 58.67), (128, 62.67, 56, 58.67), (128, 125.33, 56, 58.67)])),
+    _style(ALBUM, "album-20-9", "Quadrado 20×20 com 9 fotos", "Grade 3×3 bem justa.",
+           width_mm=200, height_mm=200, **_frame(3), gap_mm=0, cells=_grid(194, 194, 3, 3, 2)),
+    _style(ALBUM, "album-14-1", "Quadrado 14×14 com título", "Uma foto com borda larga e título; 2 por folha.",
+           width_mm=140, height_mm=140, **_frame(12, bottom=28), gap_mm=3, caption="title", title_text="Nosso dia",
+           caption_font="hand", caption_size_mm=10, rotate_to_fit=False),
+    _style(ALBUM, "album-14-4", "Quadrado 14×14 com 4 fotos", "Grade 2×2; 2 páginas por folha.",
+           width_mm=140, height_mm=140, **_frame(6), gap_mm=3, rotate_to_fit=False, cells=_grid(128, 128, 2, 2, 3)),
+    _style(ALBUM, "album-a5-2", "14×20 com 2 fotos e título", "Meia folha: duas fotos e título; 2 por folha.",
+           width_mm=140, height_mm=200, **_frame(6, bottom=22), gap_mm=3, caption="title", title_text="Fim de semana",
+           caption_font="hand", caption_size_mm=9, cells=_grid(128, 172, 1, 2, 4)),
+    _style(ALBUM, "album-a5-3", "14×20 destaque + 2", "Meia folha: uma grande e duas pequenas; 2 por folha.",
+           width_mm=140, height_mm=200, **_frame(6), gap_mm=3,
+           cells=_boxes(128, 188, [(0, 0, 128, 110), (0, 114, 62, 74), (66, 114, 62, 74)])),
     # Retrô e efeitos
     _style(RETRO, "retro", "Retrô anos 70", "Sépia desbotado e quente, granulado, vinheta e cantos arredondados.",
            width_mm=89, height_mm=89, shape="rounded", corner_mm=4, **_frame(4), frame_color="#f3ecdc",
@@ -461,12 +532,13 @@ def _place(src: Image.Image, item: PhotoItem, size: tuple[int, int], fit: str, b
     return cell
 
 
-def _draw_caption(piece: Image.Image, text: str, style: PhotoStyle, dpi: int, area: tuple[int, int, int, int]) -> None:
+def _draw_caption(piece: Image.Image, text: str, style: PhotoStyle, dpi: int, area: tuple[int, int, int, int],
+                  size_mm: float | None = None) -> None:
     if not text.strip():
         return
     x0, y0, x1, y1 = area
     draw = ImageDraw.Draw(piece)
-    size = _px(style.caption_size_mm, dpi)
+    size = _px(size_mm or style.caption_size_mm, dpi)
     if y1 - y0 < size:  # sem borda embaixo: faixa clara sobre a foto
         y0 = y1 - round(size * 1.5)
         draw.rectangle((x0, y0, x1, y1), fill=(255, 255, 255))
@@ -509,15 +581,53 @@ def _draw_decor(piece: Image.Image, style: PhotoStyle, dpi: int) -> Image.Image:
             y = band_top + (band_h - hh) // 2
             for x in range(pitch // 2, W - hw, pitch):
                 d.rounded_rectangle((x, y, x + hw, y + hh), radius=max(1, hh // 4), fill="#f4f4f5")
-    elif style.decor == "tape":  # fita adesiva translúcida no alto, um pouco torta
-        tw, th = round(W * 0.4), _px(9, dpi)
-        tape = Image.new("RGBA", (tw, th), (224, 210, 172, 215))
-        tape = tape.rotate(-4, expand=True, resample=Image.Resampling.BICUBIC)
-        tape = tape.crop((0, th // 3, tape.width, tape.height))  # um terço da fita passa da borda
-        base = piece.convert("RGBA")
-        base.alpha_composite(tape, ((W - tape.width) // 2, 0))
-        return base.convert("RGB")
+    elif style.decor == "tape":
+        return _tape(piece, dpi)
     return piece
+
+
+def _tape(img: Image.Image, dpi: int) -> Image.Image:
+    """Fita adesiva translúcida no alto, um pouco torta; um terço dela passa da borda."""
+    W = img.width
+    tw, th = round(W * 0.4), _px(9 if W > _px(60, dpi) else 6, dpi)
+    tape = Image.new("RGBA", (tw, th), (224, 210, 172, 215)).rotate(-4, expand=True, resample=Image.Resampling.BICUBIC)
+    tape = tape.crop((0, th // 3, tape.width, tape.height))
+    base = img.convert("RGBA")
+    base.alpha_composite(tape, ((W - tape.width) // 2, 0))
+    return base.convert("RGB")
+
+
+def _corners(img: Image.Image, dpi: int, color: str) -> None:
+    """Cantoneiras de álbum: triângulos nos quatro cantos da foto."""
+    d = ImageDraw.Draw(img)
+    w, h = img.size
+    k = min(_px(9, dpi), round(min(w, h) * 0.18))
+    for (x, y), (sx, sy) in (((0, 0), (1, 1)), ((w - 1, 0), (-1, 1)), ((0, h - 1), (1, -1)), ((w - 1, h - 1), (-1, -1))):
+        d.polygon([(x, y), (x + sx * k, y), (x, y + sy * k)], fill=color)
+
+
+def _pattern(size: tuple[int, int], style: PhotoStyle, dpi: int) -> Image.Image:
+    """Fundo com estampa (bolinhas, quadriculado ou listras) sobre a cor da moldura."""
+    img = Image.new("RGB", size, style.frame_color)
+    d = ImageDraw.Draw(img)
+    W, H = size
+    c = style.pattern_color
+    if style.pattern == "dots":
+        step, r = _px(7, dpi), _px(0.9, dpi)
+        for row, y in enumerate(range(step // 2, H, step)):
+            for x in range(step // 2 + (step // 2 if row % 2 else 0), W, step):
+                d.ellipse((x - r, y - r, x + r, y + r), fill=c)
+    elif style.pattern == "grid":
+        step, lw = _px(5, dpi), max(1, _px(0.25, dpi))
+        for x in range(0, W, step):
+            d.line((x, 0, x, H), fill=c, width=lw)
+        for y in range(0, H, step):
+            d.line((0, y, W, y), fill=c, width=lw)
+    elif style.pattern == "stripes":
+        step = _px(8, dpi)
+        for x in range(0, W, 2 * step):
+            d.rectangle((x, 0, x + step - 1, H), fill=c)
+    return img
 
 
 @dataclass
@@ -547,7 +657,8 @@ def render_piece(style: PhotoStyle, cells: list[tuple[PhotoItem, Source]], dpi: 
     outline = _px0(style.outline_mm, dpi)
     if outline:
         piece.paste(Image.new("RGB", (W, H), style.outline_color), (0, 0), _shape_mask((W, H), style.shape, radius))
-    piece.paste(Image.new("RGB", (W, H), style.frame_color), (0, 0), _shape_mask((W, H), style.shape, radius, outline))
+    background = _pattern((W, H), style, dpi) if style.pattern != "none" else Image.new("RGB", (W, H), style.frame_color)
+    piece.paste(background, (0, 0), _shape_mask((W, H), style.shape, radius, outline))
     left, top = outline + _px0(style.frame_left, dpi), outline + _px0(style.frame_top, dpi)
     right, bottom = W - outline - _px0(style.frame_right, dpi), H - outline - _px0(style.frame_bottom, dpi)
     framed = left > outline or top > outline or right < W - outline or bottom < H - outline
@@ -561,8 +672,16 @@ def render_piece(style: PhotoStyle, cells: list[tuple[PhotoItem, Source]], dpi: 
             cell_radius = _px(style.corner_mm, dpi) if style.cell_shape == "rounded" else 0
             if border or border_bottom:  # cada foto com a própria borda (Polaroids do mural)
                 card = Image.new("RGB", (cw, ch), style.cell_border_color)
-                card.paste(photo, (border, border))
+                inner = None if style.cell_shape == "rect" else _shape_mask(photo.size, style.cell_shape, max(0, cell_radius - border))
+                card.paste(photo, (border, border), inner)  # a foto acompanha a forma da borda
                 photo = card
+                if style.cell_captions and border_bottom > border:
+                    size = min(style.caption_size_mm, (style.cell_border_bottom_mm + style.cell_border_mm) * 0.55)
+                    _draw_caption(photo, item.caption, style, dpi, (border, border + ph, cw - border, ch), size)
+            if style.cell_corners:
+                _corners(photo, dpi, style.cell_corner_color)
+            if style.cell_tape:
+                photo = _tape(photo, dpi)
             mask = _shape_mask(photo.size, style.cell_shape, cell_radius)
         elif style.shape in ("circle", *POLYGON_SHAPES):
             mask = _shape_mask(photo.size, style.shape, 0)
@@ -591,7 +710,7 @@ def render_piece(style: PhotoStyle, cells: list[tuple[PhotoItem, Source]], dpi: 
         _draw_line(piece, style, dpi, (left - half, top - half, right + half, bottom + half), max(0, radius - outline - half))
     if style.caption != "none" and cells:
         first = cells[0]
-        text = first[1].name.rsplit(".", 1)[0] if style.caption == "filename" else first[0].caption
+        text = {"filename": first[1].name.rsplit(".", 1)[0], "title": style.title_text}.get(style.caption, first[0].caption)
         _draw_caption(piece, text, style, dpi, (left, bottom, right, H - outline))
     return _draw_decor(piece, style, dpi)
 

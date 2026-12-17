@@ -27,6 +27,7 @@ function editStyle(style: PhotoStyle): PhotoStyle {
     inner_line_mm: 0,
     decor: "none",
     caption: "none",
+    cell_captions: false,
     cells: [],
     photos_per_piece: 1,
   };
@@ -149,9 +150,15 @@ export function PhotoEditor({
         <button className="text-[12px] text-accent-600 hover:underline" onClick={() => onChange({ copies: Math.min(100, perPage) })}>
           Encher uma folha com esta foto ({perPage} cópias)
         </button>
-        {pieceStyle.caption === "text" && (
+        {(pieceStyle.caption === "text" || pieceStyle.cell_captions) && (
           <label className="block">
-            <span className="text-[12.5px]">{pieceStyle.photos_per_piece > 1 ? "Legenda (na montagem, vale a da primeira foto)" : "Legenda"}</span>
+            <span className="text-[12.5px]">
+              {pieceStyle.cell_captions
+                ? "Legenda (aparece embaixo desta foto)"
+                : pieceStyle.photos_per_piece > 1
+                  ? "Legenda (na montagem, vale a da primeira foto)"
+                  : "Legenda"}
+            </span>
             <input
               className="input mt-1"
               maxLength={120}
