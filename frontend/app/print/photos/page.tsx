@@ -12,7 +12,7 @@ import { PieceImage, stripStyle } from "@/components/photos/PieceImage";
 import { StudioTabs } from "@/components/photos/StudioTabs";
 import { useToast } from "@/components/Toast";
 import { api, downloadBlob } from "@/lib/api";
-import type { PhotoItem, PhotoLayout, PhotoMeta, PhotoStyle } from "@/lib/types";
+import type { PhotoItem, PhotoLayout, PhotoMeta, PhotoOrnament, PhotoStyle } from "@/lib/types";
 
 const STORAGE = "photo-studio";
 const SHAPES: Record<PhotoStyle["shape"], string> = {
@@ -23,6 +23,21 @@ const SHAPES: Record<PhotoStyle["shape"], string> = {
   hexagon: "Hexágono",
   star: "Estrela",
   stamp: "Selo picotado",
+};
+/** Enfeites dos álbuns temáticos e a paleta usada quando o estilo ainda não tem cores próprias. */
+const ORNAMENTS: Record<PhotoOrnament, { label: string; colors: string[] }> = {
+  none: { label: "Sem enfeites", colors: [] },
+  confetti: { label: "Confete", colors: ["#f43f5e", "#f59e0b", "#10b981", "#3b82f6", "#a855f7"] },
+  balloons: { label: "Balões nos cantos", colors: ["#ef4444", "#3b82f6", "#22c55e", "#f97316"] },
+  bunting: { label: "Bandeirinhas", colors: ["#ef4444", "#facc15", "#22c55e", "#3b82f6"] },
+  hearts: { label: "Corações", colors: ["#e11d48", "#fb7185"] },
+  stars: { label: "Estrelinhas", colors: ["#d4af37", "#fde68a"] },
+  flowers: { label: "Florzinhas", colors: ["#fb7185", "#f472b6", "#f9a8d4"] },
+  snow: { label: "Flocos de neve", colors: ["#ffffff", "#dbeafe"] },
+  eggs: { label: "Ovinhos de Páscoa", colors: ["#f9a8d4", "#93c5fd", "#fcd34d", "#a78bfa"] },
+  paws: { label: "Patinhas", colors: ["#fdba74", "#d6d3d1"] },
+  cap: { label: "Capelos (ao lado do título)", colors: ["#d4af37", "#f5e7b2"] },
+  rings: { label: "Alianças (ao lado do título)", colors: ["#c8a45c"] },
 };
 const CLIP = {
   heart: "path('M24 44 C4 30 0 18 6 9 C12 0 22 2 24 10 C26 2 36 0 42 9 C48 18 44 30 24 44 Z')",
@@ -500,6 +515,7 @@ export default function PhotoStudio() {
                   <select className="input mt-1" value={style.caption_font} onChange={(e) => set("caption_font", e.target.value as PhotoStyle["caption_font"])}>
                     <option value="hand">Manuscrita</option>
                     <option value="sans">Simples</option>
+                    <option value="serif">Com serifa (elegante)</option>
                   </select>
                 </label>
               </div>
@@ -514,6 +530,53 @@ export default function PhotoStudio() {
                     onChange={(e) => set("title_text", e.target.value)}
                   />
                 </label>
+              )}
+              {!!style.cells?.length && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-[12.5px]">Enfeites</span>
+                    <select
+                      className="input mt-1"
+                      value={style.ornament ?? "none"}
+                      onChange={(e) => {
+                        const ornament = e.target.value as PhotoOrnament;
+                        const keep = style.ornament === ornament && style.ornament_colors?.length;
+                        setStyle({ ...style, ornament, ornament_colors: keep ? style.ornament_colors : ORNAMENTS[ornament].colors });
+                      }}
+                    >
+                      {Object.entries(ORNAMENTS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {style.ornament && style.ornament !== "none" && (
+                    <Slider
+                      label="Quantidade"
+                      value={style.ornament_density ?? 1}
+                      min={0.2}
+                      max={3}
+                      step={0.1}
+                      unit="×"
+                      onChange={(v) => set("ornament_density", v)}
+                    />
+                  )}
+                </div>
+              )}
+              {!!style.cells?.length && style.ornament && style.ornament !== "none" && !!style.ornament_colors?.length && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
+                  Cores dos enfeites
+                  {style.ornament_colors.map((c, i) => (
+                    <input
+                      key={i}
+                      className="h-6 w-8 cursor-pointer rounded border border-zinc-300"
+                      type="color"
+                      value={c}
+                      onChange={(e) => set("ornament_colors", style.ornament_colors!.map((old, j) => (j === i ? e.target.value : old)))}
+                    />
+                  ))}
+                </div>
               )}
               {!!style.cells?.length && (
                 <div className="grid grid-cols-2 gap-2">

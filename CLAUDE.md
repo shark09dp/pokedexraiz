@@ -22,7 +22,7 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 
 ### Mapa
 ```
-backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_sessions.py, fonts/, routers/}
+backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_ornaments.py, photo_sessions.py, fonts/, routers/}
 backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11), assistant.py (F12: ferramentas de leitura + propostas)
 backend/alembic/versions/   migrações
 backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
@@ -71,7 +71,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-
 - Numa lista `kind=collection`, cada linha de `cards` é uma cópia física (detalhes nas colunas da cópia). Listas que não são coleção podem ter `collection_id`; o "Tenho" delas conta só essa coleção (sem ela, todas). `serialize.Lookup.copies` é o ponto único dessa regra.
 
 ### Estúdio de fotos (F13)
-- Cada peça é desenhada inteira por `photos.render_piece`: a prévia (resolução baixa) e o PDF (300 dpi) usam a mesma função. Fotos enviadas são pessoais: só em `data/photo-sessions/<dono>/<sessão>`, apagadas em 24 h, nunca no banco nem no backup. A fonte Caveat (OFL) fica em `backend/app/fonts/`. Estilos prontos ficam em `photos.STYLES`, cada um com `group` (a ordem dos grupos na tela é a da lista); montagens descrevem as posições das fotos em `cells` (frações da área interna) e o teste `EXPECTED_PER_PAGE` fixa quantas peças de cada estilo cabem na folha.
+- Cada peça é desenhada inteira por `photos.render_piece`: a prévia (resolução baixa) e o PDF (300 dpi) usam a mesma função. Fotos enviadas são pessoais: só em `data/photo-sessions/<dono>/<sessão>`, apagadas em 24 h, nunca no banco nem no backup. A fonte Caveat (OFL) fica em `backend/app/fonts/`. Estilos prontos ficam em `photos.STYLES`, cada um com `group` (a ordem dos grupos na tela é a da lista); montagens descrevem as posições das fotos em `cells` (frações da área interna); enfeites dos temas ficam em `photo_ornaments.py`, sorteados com semente fixa (prévia = PDF) e só nas áreas livres da página; o teste `EXPECTED_PER_PAGE` fixa quantas peças de cada estilo cabem na folha.
 
 ### Frontend
 15. A API é chamada só por `lib/api.ts`, via `/api` (mesma origem, pelo proxy).
@@ -100,7 +100,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
-| F13 | Estúdio de fotos: abrir pasta, 61 estilos em 8 grupos (ímãs, instantâneas, montagens, álbuns, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
+| F13 | Estúdio de fotos: abrir pasta, 76 estilos em 9 grupos (ímãs, instantâneas, montagens, álbuns, álbuns temáticos, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto
 - Git: `github.com/shark09dp/pokedexraiz` (**público**), ramos `main` e `develop`.

@@ -12,19 +12,22 @@ import math
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from reportlab.lib.colors import HexColor
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
+from .photo_ornaments import Ornament, draw_ornaments
+
 PAGE_W, PAGE_H = 210.0, 297.0
 PDF_DPI = 300
 FONTS = Path(__file__).parent / "fonts"
 SANS_FONTS = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf"]
+SERIF_FONTS = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "C:/Windows/Fonts/georgia.ttf"]
 
 Filter = Literal["none", "vivid", "bw", "sepia", "vintage", "seventies", "lomo", "warm", "cool", "high_contrast"]
 FILTER_LABEL: dict[str, str] = {
@@ -34,6 +37,7 @@ FILTER_LABEL: dict[str, str] = {
 Shape = Literal["rect", "rounded", "circle", "heart", "hexagon", "star", "stamp"]
 POLYGON_SHAPES = ("heart", "hexagon", "star")
 HEX = r"^#[0-9a-fA-F]{6}$"
+Color = Annotated[str, StringConstraints(pattern=HEX)]
 
 
 class Cell(BaseModel):
@@ -64,6 +68,9 @@ class PhotoStyle(BaseModel):
     frame_color: str = Field("#ffffff", pattern=HEX)
     pattern: Literal["none", "dots", "grid", "stripes"] = "none"  # estampa do fundo (páginas de álbum)
     pattern_color: str = Field("#e4e4e7", pattern=HEX)
+    ornament: Ornament = "none"  # enfeites do tema: confete, balões, alianças, capelo...
+    ornament_colors: list[Color] = Field(default_factory=list, max_length=6)
+    ornament_density: float = Field(1, ge=0.2, le=3)
     outline_mm: float = Field(0, ge=0, le=10)  # contorno colorido por fora da moldura (adesivos)
     outline_color: str = Field("#18181b", pattern=HEX)
     inner_line_mm: float = Field(0, ge=0, le=3)  # filete no meio da moldura (moldura clássica)
@@ -75,7 +82,7 @@ class PhotoStyle(BaseModel):
     vignette: float = Field(0, ge=0, le=1)
     caption: Literal["none", "text", "filename", "title"] = "none"  # title: texto fixo do estilo (título da página)
     title_text: str = Field("", max_length=80)
-    caption_font: Literal["hand", "sans"] = "sans"
+    caption_font: Literal["hand", "sans", "serif"] = "sans"
     caption_size_mm: float = Field(4, ge=1.5, le=15)
     caption_color: str = Field("#27272a", pattern=HEX)
     photos_per_piece: int = Field(1, ge=1, le=12)  # sem `cells`: fotos empilhadas (cabine de fotos)
@@ -136,9 +143,9 @@ def _grid(inner_w: float, inner_h: float, cols: int, rows: int, gap: float) -> l
     return _boxes(inner_w, inner_h, [(c * (cw + gap), r * (ch + gap), cw, ch) for r in range(rows) for c in range(cols)])
 
 
-IMAS, INSTANT, MONT, ALBUM, RETRO, ADESIVOS, REVEL, PAPEL = (
-    "Ímãs de geladeira", "Instantâneas", "Montagens", "Álbuns", "Retrô e efeitos", "Adesivos", "Revelação e documentos",
-    "Cartas e papelaria",
+IMAS, INSTANT, MONT, ALBUM, TEMAS, RETRO, ADESIVOS, REVEL, PAPEL = (
+    "Ímãs de geladeira", "Instantâneas", "Montagens", "Álbuns", "Álbuns temáticos", "Retrô e efeitos", "Adesivos",
+    "Revelação e documentos", "Cartas e papelaria",
 )
 
 STYLES: list[PhotoStyle] = [
@@ -285,6 +292,87 @@ STYLES: list[PhotoStyle] = [
     _style(ALBUM, "album-a5-3", "14×20 destaque + 2", "Meia folha: uma grande e duas pequenas; 2 por folha.",
            width_mm=140, height_mm=200, **_frame(6), gap_mm=3,
            cells=_boxes(128, 188, [(0, 0, 128, 110), (0, 114, 62, 74), (66, 114, 62, 74)])),
+    # Álbuns temáticos: A4 em pé, título editável, enfeites desenhados no fundo
+    _style(TEMAS, "tema-formatura", "Formatura", "Azul-marinho com filete dourado e capelos ao lado do título.",
+           width_mm=200, height_mm=287, **_frame(12, bottom=34), frame_color="#1e3a5f", inner_line_mm=0.5, inner_line_color="#d4af37",
+           ornament="cap", ornament_colors=["#d4af37", "#f5e7b2"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=2, cell_border_color="#d4af37", caption="title", title_text="Formatura 2026", caption_font="serif",
+           caption_size_mm=10, caption_color="#f5e7b2",
+           cells=_boxes(176, 241, [(0, 0, 176, 130), (0, 136, 85, 105), (91, 136, 85, 105)])),
+    _style(TEMAS, "tema-casamento", "Casamento", "Marfim com corações claros, filete dourado, alianças e título com serifa.",
+           width_mm=200, height_mm=287, **_frame(18, bottom=36), frame_color="#fffaf2", inner_line_mm=0.4, inner_line_color="#c8a45c",
+           ornament="hearts", ornament_colors=["#efc7c2", "#e6cba8"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_shape="rounded", corner_mm=3, cell_border_mm=2, caption="title", title_text="Nosso casamento", caption_font="serif",
+           caption_size_mm=10, caption_color="#8a6d3b",
+           cells=_boxes(164, 233, [(0, 0, 164, 136), (0, 142, 79, 91), (85, 142, 79, 91)])),
+    _style(TEMAS, "tema-aliancas", "Casamento: alianças", "Branco com filete dourado duplo e alianças ao lado do título.",
+           width_mm=200, height_mm=287, **_frame(14, bottom=36), inner_line_mm=0.4, inner_line_color="#c8a45c",
+           ornament="rings", ornament_colors=["#c8a45c"], gap_mm=0, cut="none", rotate_to_fit=False,
+           caption="title", title_text="Ana & Pedro", caption_font="serif", caption_size_mm=11, caption_color="#8a6d3b",
+           cells=_grid(172, 237, 2, 2, 6)),
+    _style(TEMAS, "tema-aniversario", "Aniversário", "Confete colorido, bandeirinhas e Polaroids tortas com legenda.",
+           width_mm=200, height_mm=287, **_frame(6, top=28, bottom=30), ornament="confetti",
+           ornament_colors=["#f43f5e", "#f59e0b", "#10b981", "#3b82f6", "#a855f7"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=3, cell_border_bottom_mm=9, cell_border_color="#ffffff", cell_shadow=True, cell_captions=True,
+           caption="title", title_text="Feliz aniversário!", caption_font="hand", caption_size_mm=13, caption_color="#db2777",
+           cells=_boxes(188, 229, [(4, 2, 88, 108, -3), (96, 4, 88, 108, 3), (2, 118, 88, 108, 2), (98, 116, 88, 108, -2)])),
+    _style(TEMAS, "tema-infantil", "Aniversário infantil", "Amarelo com balões nos cantos e confete; título grande.",
+           width_mm=200, height_mm=287, **_frame(8, top=44, bottom=30), frame_color="#fef9c3", ornament="balloons",
+           ornament_colors=["#ef4444", "#3b82f6", "#22c55e", "#f97316", "#a855f7"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_shape="rounded", corner_mm=5, cell_border_mm=3, caption="title", title_text="Parabéns!", caption_font="hand",
+           caption_size_mm=14, caption_color="#ea580c", cells=_grid(184, 213, 2, 2, 6)),
+    _style(TEMAS, "tema-15-anos", "15 anos", "Lilás com estrelinhas douradas e fotos redondas.",
+           width_mm=200, height_mm=287, **_frame(8, bottom=30), frame_color="#f3e8ff", ornament="stars",
+           ornament_colors=["#d4af37", "#e9d5ff"], gap_mm=0, cut="none", rotate_to_fit=False, cell_shape="circle", cell_border_mm=2.5,
+           caption="title", title_text="Meus 15 anos", caption_font="serif", caption_size_mm=10, caption_color="#7e22ce",
+           cells=_boxes(184, 249, [(42, 0, 100, 100), (0, 104, 84, 84), (100, 104, 84, 84), (61, 190, 62, 59)])),
+    _style(TEMAS, "tema-cha-bebe", "Chá de bebê / batizado", "Azul-claro com bandeirinhas e estrelas suaves.",
+           width_mm=200, height_mm=287, **_frame(10, top=30, bottom=30), frame_color="#eff6ff", ornament="bunting",
+           ornament_colors=["#bfdbfe", "#fbcfe8", "#fef08a", "#bbf7d0"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_shape="rounded", corner_mm=6, cell_border_mm=3, caption="title", title_text="Bem-vindo, bebê", caption_font="hand",
+           caption_size_mm=12, caption_color="#1d4ed8", cells=_grid(180, 227, 2, 2, 8)),
+    _style(TEMAS, "tema-natal", "Natal", "Verde-escuro com flocos de neve, cantoneiras vermelhas e título branco.",
+           width_mm=200, height_mm=287, **_frame(10, bottom=32), frame_color="#14532d", ornament="snow",
+           ornament_colors=["#ffffff", "#dcfce7"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=2.5, cell_corners=True, cell_corner_color="#dc2626", caption="title", title_text="Feliz Natal",
+           caption_font="hand", caption_size_mm=14, caption_color="#ffffff", cells=_grid(180, 245, 2, 3, 8)),
+    _style(TEMAS, "tema-reveillon", "Ano Novo", "Preto com confete e estrelas douradas, título com serifa.",
+           width_mm=200, height_mm=287, **_frame(10, bottom=32), frame_color="#0a0a0a", ornament="confetti",
+           ornament_colors=["#d4af37", "#f5e7b2", "#a3a3a3"], ornament_density=1.3, gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=1.5, cell_border_color="#d4af37", caption="title", title_text="Feliz 2027", caption_font="serif",
+           caption_size_mm=11, caption_color="#d4af37",
+           cells=_boxes(180, 245, [(0, 0, 180, 120), (0, 126, 87, 119), (93, 126, 87, 119)])),
+    _style(TEMAS, "tema-maes", "Dia das Mães", "Rosa com florzinhas e cantos arredondados.",
+           width_mm=200, height_mm=287, **_frame(16, bottom=34), frame_color="#fff1f2", ornament="flowers",
+           ornament_colors=["#fb7185", "#f472b6", "#f9a8d4"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_shape="rounded", corner_mm=5, cell_border_mm=3, caption="title", title_text="Mãe, te amo", caption_font="hand",
+           caption_size_mm=13, caption_color="#be123c",
+           cells=_boxes(168, 237, [(0, 0, 168, 121), (0, 127, 81, 110), (87, 127, 81, 110)])),
+    _style(TEMAS, "tema-pais", "Dia dos Pais", "Azul acinzentado em listras, fotos com borda branca e título simples.",
+           width_mm=200, height_mm=287, **_frame(10, bottom=30), frame_color="#e2e8f0", pattern="stripes", pattern_color="#cbd5e1",
+           gap_mm=0, cut="none", rotate_to_fit=False, cell_border_mm=3, cell_shadow=True,
+           caption="title", title_text="Pai, meu herói", caption_size_mm=9, caption_color="#1e293b", cells=_grid(180, 247, 2, 2, 8)),
+    _style(TEMAS, "tema-namorados", "Dia dos Namorados", "Rosa-claro com corações vermelhos e Polaroids inclinadas.",
+           width_mm=200, height_mm=287, **_frame(6, bottom=30), frame_color="#ffe4e6", ornament="hearts",
+           ornament_colors=["#e11d48", "#fb7185"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=3, cell_border_bottom_mm=9, cell_border_color="#ffffff", cell_shadow=True, cell_captions=True,
+           caption="title", title_text="Nós dois", caption_font="hand", caption_size_mm=14, caption_color="#be123c",
+           cells=_boxes(188, 251, [(6, 8, 92, 116, -4), (92, 2, 92, 116, 4), (4, 132, 92, 116, 3), (94, 126, 92, 116, -3)])),
+    _style(TEMAS, "tema-junina", "Festa junina", "Bandeirinhas coloridas, fundo kraft e fotos com cantoneiras.",
+           width_mm=200, height_mm=287, **_frame(10, top=30, bottom=30), frame_color="#f3e2c0", ornament="bunting",
+           ornament_colors=["#ef4444", "#facc15", "#22c55e", "#3b82f6", "#f97316"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_border_mm=2.5, cell_corners=True, cell_corner_color="#7c2d12", caption="title", title_text="Arraiá 2026",
+           caption_font="hand", caption_size_mm=14, caption_color="#7c2d12", cells=_grid(180, 227, 2, 2, 8)),
+    _style(TEMAS, "tema-pascoa", "Páscoa", "Verde-claro com ovinhos coloridos e cantos arredondados.",
+           width_mm=200, height_mm=287, **_frame(16, bottom=34), frame_color="#ecfdf5", ornament="eggs",
+           ornament_colors=["#f9a8d4", "#93c5fd", "#fcd34d", "#a78bfa"], gap_mm=0, cut="none", rotate_to_fit=False,
+           cell_shape="rounded", corner_mm=6, cell_border_mm=3, caption="title", title_text="Feliz Páscoa", caption_font="hand",
+           caption_size_mm=13, caption_color="#047857", cells=_grid(168, 237, 2, 2, 10)),
+    _style(TEMAS, "tema-pet", "Pet", "Laranja-claro com patinhas e fotos redondas.",
+           width_mm=200, height_mm=287, **_frame(8, bottom=30), frame_color="#ffedd5", ornament="paws",
+           ornament_colors=["#fdba74", "#fed7aa"], gap_mm=0, cut="none", rotate_to_fit=False, cell_shape="circle", cell_border_mm=3,
+           caption="title", title_text="Meu melhor amigo", caption_font="hand", caption_size_mm=13, caption_color="#9a3412",
+           cells=_boxes(184, 249, [(42, 0, 100, 100), (0, 104, 84, 84), (100, 104, 84, 84), (61, 190, 62, 59)])),
     # Retrô e efeitos
     _style(RETRO, "retro", "Retrô anos 70", "Sépia desbotado e quente, granulado, vinheta e cantos arredondados.",
            width_mm=89, height_mm=89, shape="rounded", corner_mm=4, **_frame(4), frame_color="#f3ecdc",
@@ -506,7 +594,7 @@ def _px0(value_mm: float, dpi: int) -> int:
 
 
 def _font(style: PhotoStyle, size_px: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    paths = [str(FONTS / "Caveat.ttf")] if style.caption_font == "hand" else SANS_FONTS
+    paths = {"hand": [str(FONTS / "Caveat.ttf")], "serif": SERIF_FONTS}.get(style.caption_font, SANS_FONTS)
     for p in paths:
         if Path(p).exists():
             return ImageFont.truetype(p, size_px)
@@ -661,6 +749,11 @@ def render_piece(style: PhotoStyle, cells: list[tuple[PhotoItem, Source]], dpi: 
     piece.paste(background, (0, 0), _shape_mask((W, H), style.shape, radius, outline))
     left, top = outline + _px0(style.frame_left, dpi), outline + _px0(style.frame_top, dpi)
     right, bottom = W - outline - _px0(style.frame_right, dpi), H - outline - _px0(style.frame_bottom, dpi)
+    if style.ornament != "none":
+        band = (bottom, H - outline) if style.caption != "none" and H - outline - bottom > 0 else None
+        photos = [(x, y, x + w, y + h) for x, y, w, h, _ in _cell_boxes(style, (left, top, right, bottom), dpi)]
+        draw_ornaments(piece, style.ornament, style.ornament_colors or [style.pattern_color], style.ornament_density, dpi, band, style.id,
+                       photos)
     framed = left > outline or top > outline or right < W - outline or bottom < H - outline
     montage = bool(style.cells)
     border, border_bottom = _px0(style.cell_border_mm, dpi), _px0(style.cell_border_mm + style.cell_border_bottom_mm, dpi)

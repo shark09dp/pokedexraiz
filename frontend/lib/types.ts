@@ -293,6 +293,20 @@ export interface AiStatus {
 
 export type PhotoFilter = "none" | "vivid" | "bw" | "sepia" | "vintage" | "seventies" | "lomo" | "warm" | "cool" | "high_contrast";
 
+export type PhotoOrnament =
+  | "none"
+  | "confetti"
+  | "balloons"
+  | "hearts"
+  | "rings"
+  | "cap"
+  | "stars"
+  | "snow"
+  | "bunting"
+  | "paws"
+  | "flowers"
+  | "eggs";
+
 export interface PhotoCell {
   x: number;
   y: number;
@@ -318,6 +332,9 @@ export interface PhotoStyle {
   frame_color: string;
   pattern?: "none" | "dots" | "grid" | "stripes";
   pattern_color?: string;
+  ornament?: PhotoOrnament;
+  ornament_colors?: string[];
+  ornament_density?: number;
   outline_mm?: number;
   outline_color?: string;
   inner_line_mm?: number;
@@ -329,7 +346,7 @@ export interface PhotoStyle {
   vignette: number;
   caption: "none" | "text" | "filename" | "title";
   title_text?: string;
-  caption_font: "hand" | "sans";
+  caption_font: "hand" | "sans" | "serif";
   caption_size_mm: number;
   caption_color: string;
   photos_per_piece: number;
