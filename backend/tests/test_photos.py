@@ -24,6 +24,10 @@ EXPECTED_PER_PAGE = {
     "album-a4-classico": 1, "album-a4-preto": 1, "album-a4-scrapbook": 1, "album-a4-moderno": 1, "album-a4-viagem": 1,
     "album-a4-bebe": 1, "album-a4-circulos": 1, "album-a4-revista": 1, "album-paisagem-panorama": 1, "album-paisagem-galeria": 1,
     "album-20-4": 1, "album-20-destaque": 1, "album-20-9": 1, "album-14-1": 2, "album-14-4": 2, "album-a5-2": 2, "album-a5-3": 2,
+    # álbuns temáticos: uma página A4 por folha
+    **{sid: 1 for sid in ("tema-formatura", "tema-casamento", "tema-aliancas", "tema-aniversario", "tema-infantil", "tema-15-anos",
+                          "tema-cha-bebe", "tema-natal", "tema-reveillon", "tema-maes", "tema-pais", "tema-namorados", "tema-junina",
+                          "tema-pascoa", "tema-pet")},
     # retrô, adesivos, revelação, papelaria
     "retro": 6, "sepia-antiga": 4, "pb-classico": 6, "lomo": 12,
     "adesivo-redondo": 15, "adesivo-oval": 18, "adesivo-coracao": 15, "adesivo-estrela": 15, "adesivo-contorno": 15,
@@ -150,6 +154,28 @@ def test_album_pages_corners_pattern_captions_and_title():
     with_caps = render_piece(viagem, [(PhotoItem(photo_id="a", caption="Praia"), red)] * 4, 40)
     without = render_piece(viagem, [(PhotoItem(photo_id="a"), red)] * 4, 40)
     assert with_caps.tobytes() != without.tobytes()  # legenda embaixo de cada foto
+
+
+def test_theme_ornaments_are_stable_and_stay_off_the_photos():
+    red = _photo((250, 0, 0))
+    for sid in ("tema-aniversario", "tema-natal", "tema-formatura", "tema-infantil", "tema-junina", "tema-pet"):
+        style = STYLES_BY_ID[sid]
+        cells = [(PhotoItem(photo_id="a"), red)] * style.photos_per_piece
+        first, again = render_piece(style, cells, 40), render_piece(style, cells, 40)
+        assert first.tobytes() == again.tobytes(), sid  # semente fixa: a prévia e o PDF saem iguais
+        plain = render_piece(style.model_copy(update={"ornament": "none"}), cells, 40)
+        assert first.tobytes() != plain.tobytes(), sid  # o tema desenha alguma coisa
+    natal = STYLES_BY_ID["tema-natal"]
+    img = render_piece(natal, [(PhotoItem(photo_id="a"), red)] * 6, 60)
+    x = round((10 + 180 / 4) / 25.4 * 60)
+    y = round((10 + 245 / 6) / 25.4 * 60)
+    assert img.getpixel((x, y)) == (250, 0, 0)  # centro da primeira foto sem floco de neve por cima
+    serif = STYLES_BY_ID["tema-casamento"]
+    assert serif.caption_font == "serif"
+    other = serif.model_copy(update={"caption_font": "sans"})
+    one = render_piece(serif, [(PhotoItem(photo_id="a"), red)] * 3, 60)
+    two = render_piece(other, [(PhotoItem(photo_id="a"), red)] * 3, 60)
+    assert one.tobytes() != two.tobytes()  # letra com serifa no título
 
 
 @pytest.mark.anyio
