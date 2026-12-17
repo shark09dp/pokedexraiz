@@ -492,6 +492,7 @@ export default function PhotoStudio() {
                     <option value="none">Sem legenda</option>
                     <option value="text">Texto por foto</option>
                     <option value="filename">Nome do arquivo</option>
+                    <option value="title">Título fixo</option>
                   </select>
                 </label>
                 <label className="block">
@@ -502,6 +503,72 @@ export default function PhotoStudio() {
                   </select>
                 </label>
               </div>
+              {style.caption === "title" && (
+                <label className="block">
+                  <span className="text-[12.5px]">Título da página</span>
+                  <input
+                    className="input mt-1"
+                    maxLength={80}
+                    value={style.title_text ?? ""}
+                    placeholder="Ex.: Férias 2026"
+                    onChange={(e) => set("title_text", e.target.value)}
+                  />
+                </label>
+              )}
+              {!!style.cells?.length && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="text-[12.5px]">Estampa do fundo</span>
+                    <select className="input mt-1" value={style.pattern ?? "none"} onChange={(e) => set("pattern", e.target.value as PhotoStyle["pattern"])}>
+                      <option value="none">Lisa</option>
+                      <option value="dots">Bolinhas</option>
+                      <option value="grid">Quadriculado</option>
+                      <option value="stripes">Listras</option>
+                    </select>
+                  </label>
+                  {style.pattern && style.pattern !== "none" && (
+                    <label className="block">
+                      <span className="text-[12.5px]">Cor da estampa</span>
+                      <input
+                        className="input mt-1 h-8 p-1"
+                        type="color"
+                        value={style.pattern_color ?? "#e4e4e7"}
+                        onChange={(e) => set("pattern_color", e.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+              {!!style.cells?.length && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px]">
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={!!style.cell_corners} onChange={(e) => set("cell_corners", e.target.checked)} /> Cantoneiras
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={!!style.cell_tape} onChange={(e) => set("cell_tape", e.target.checked)} /> Fita adesiva
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={!!style.cell_shadow} onChange={(e) => set("cell_shadow", e.target.checked)} /> Sombra
+                  </label>
+                  {!!style.cell_border_bottom_mm && (
+                    <label className="flex items-center gap-1.5">
+                      <input type="checkbox" checked={!!style.cell_captions} onChange={(e) => set("cell_captions", e.target.checked)} /> Legenda em cada
+                      foto
+                    </label>
+                  )}
+                  {style.cell_corners && (
+                    <label className="flex items-center gap-1.5">
+                      Cor
+                      <input
+                        className="h-6 w-8 cursor-pointer rounded border border-zinc-300"
+                        type="color"
+                        value={style.cell_corner_color ?? "#27272a"}
+                        onChange={(e) => set("cell_corner_color", e.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[12.5px]">{style.cells?.length ? "Cor do fundo" : "Cor da moldura"}</span>

@@ -20,6 +20,10 @@ EXPECTED_PER_PAGE = {
     # montagens
     "mont-10x15-2": 2, "mont-10x15-4": 2, "mont-10x15-destaque": 2, "mont-filme": 6, "cabine": 6, "mont-a4-grade": 1,
     "mont-a4-destaque": 1, "mont-a4-mosaico": 1, "mont-a4-titulo": 1, "mont-a4-mural": 1,
+    # álbuns
+    "album-a4-classico": 1, "album-a4-preto": 1, "album-a4-scrapbook": 1, "album-a4-moderno": 1, "album-a4-viagem": 1,
+    "album-a4-bebe": 1, "album-a4-circulos": 1, "album-a4-revista": 1, "album-paisagem-panorama": 1, "album-paisagem-galeria": 1,
+    "album-20-4": 1, "album-20-destaque": 1, "album-20-9": 1, "album-14-1": 2, "album-14-4": 2, "album-a5-2": 2, "album-a5-3": 2,
     # retrô, adesivos, revelação, papelaria
     "retro": 6, "sepia-antiga": 4, "pb-classico": 6, "lomo": 12,
     "adesivo-redondo": 15, "adesivo-oval": 18, "adesivo-coracao": 15, "adesivo-estrela": 15, "adesivo-contorno": 15,
@@ -125,6 +129,27 @@ def test_shapes_frames_and_decorations():
     assert (24, 24, 27) in top_band and (244, 244, 245) in top_band  # negativo com furos
     for sid, n in (("ima-coracao", 1), ("mont-a4-mural", 6), ("ima-selo", 1)):  # corte em forma e montagem no PDF
         assert render_photo_pdf(STYLES_BY_ID[sid], [[(PhotoItem(photo_id="a"), red)] * n]).startswith(b"%PDF")
+
+
+def test_album_pages_corners_pattern_captions_and_title():
+    red = _photo((250, 0, 0))
+    classic = render_piece(STYLES_BY_ID["album-a4-classico"], [(PhotoItem(photo_id="a"), red)] * 6, 40)
+    corner = round(10 / 25.4 * 40) + 1  # primeira foto começa depois da moldura de 10 mm
+    assert classic.getpixel((corner, corner)) == (39, 39, 42)  # cantoneira escura
+    assert classic.getpixel((3, 3)) == (245, 239, 226)  # fundo creme
+    dots = render_piece(STYLES_BY_ID["album-a4-bebe"], [(PhotoItem(photo_id="a"), red)] * 4, 40)
+    assert (251, 207, 232) in {dots.getpixel((x, y)) for x in range(0, 30) for y in range(0, 30)}  # bolinhas
+    landscape = compute_photo_layout(STYLES_BY_ID["album-paisagem-panorama"])
+    assert landscape["rotated"] and landscape["per_page"] == 1  # A4 deitado gira para caber
+
+    title = STYLES_BY_ID["album-a5-2"].model_copy(update={"title_text": "Fim de semana"})
+    with_title = render_piece(title, [(PhotoItem(photo_id="a", caption="ignorada"), red)] * 2, 100)
+    no_title = render_piece(title.model_copy(update={"title_text": ""}), [(PhotoItem(photo_id="a", caption="ignorada"), red)] * 2, 100)
+    assert with_title.tobytes() != no_title.tobytes()  # o título vem do estilo, não da legenda da foto
+    viagem = STYLES_BY_ID["album-a4-viagem"].model_copy(update={"title_text": ""})
+    with_caps = render_piece(viagem, [(PhotoItem(photo_id="a", caption="Praia"), red)] * 4, 40)
+    without = render_piece(viagem, [(PhotoItem(photo_id="a"), red)] * 4, 40)
+    assert with_caps.tobytes() != without.tobytes()  # legenda embaixo de cada foto
 
 
 @pytest.mark.anyio

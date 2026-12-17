@@ -316,6 +316,8 @@ export interface PhotoStyle {
   frame_bottom: number;
   frame_left: number;
   frame_color: string;
+  pattern?: "none" | "dots" | "grid" | "stripes";
+  pattern_color?: string;
   outline_mm?: number;
   outline_color?: string;
   inner_line_mm?: number;
@@ -325,7 +327,8 @@ export interface PhotoStyle {
   filter: PhotoFilter;
   grain: number;
   vignette: number;
-  caption: "none" | "text" | "filename";
+  caption: "none" | "text" | "filename" | "title";
+  title_text?: string;
   caption_font: "hand" | "sans";
   caption_size_mm: number;
   caption_color: string;
@@ -336,6 +339,10 @@ export interface PhotoStyle {
   cell_border_bottom_mm?: number;
   cell_border_color?: string;
   cell_shadow?: boolean;
+  cell_captions?: boolean;
+  cell_corners?: boolean;
+  cell_corner_color?: string;
+  cell_tape?: boolean;
   cell_gap_mm: number;
   gap_mm: number;
   margin_mm: number;

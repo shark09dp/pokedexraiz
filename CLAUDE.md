@@ -100,7 +100,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
-| F13 | Estúdio de fotos: abrir pasta, 44 estilos em 7 grupos (ímãs, instantâneas, montagens, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
+| F13 | Estúdio de fotos: abrir pasta, 61 estilos em 8 grupos (ímãs, instantâneas, montagens, álbuns, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto
 - Git: `github.com/shark09dp/pokedexraiz` (**público**), ramos `main` e `develop`.
