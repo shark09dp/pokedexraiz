@@ -12,7 +12,7 @@ import { ListIcon, LIST_ICON_NAMES } from "@/components/ListIcon";
 import { BinderView } from "@/components/list/BinderView";
 import { CardDrawer } from "@/components/list/CardDrawer";
 import { EMPTY_FILTERS, FilterBar, applyFilters, isFiltered, type Filters } from "@/components/list/FilterBar";
-import { TableView, sortCards, type SortKey } from "@/components/list/TableView";
+import { SORT_LABELS, TableView, sortCards, type SortKey } from "@/components/list/TableView";
 import { useCardActions } from "@/components/list/useCardActions";
 import { useToast } from "@/components/Toast";
 import { api } from "@/lib/api";
@@ -32,7 +32,7 @@ function usePersisted<T>(key: string, initial: T): [T, (v: T) => void] {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(key);
-      if (raw) setV(JSON.parse(raw));
+      setV(raw ? JSON.parse(raw) : initial);
     } catch {
       /* ignora */
     }
@@ -66,7 +66,7 @@ function ListPageInner() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [view, setView] = usePersisted<"binder" | "table">("view", "binder");
   const [binderSize, setBinderSize] = usePersisted<9 | 12>("binderSize", 9);
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "position", dir: 1 });
+  const [sort, setSort] = usePersisted<{ key: SortKey; dir: 1 | -1 }>(`sort:${id}`, { key: "position", dir: 1 });
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState(false);
 
@@ -98,6 +98,21 @@ function ListPageInner() {
     mutate({ ...data!, cards: moved }, { revalidate: false });
     try {
       await api(`/api/lists/${id}/reorder`, { method: "POST", json: { ids: moved.map((c) => c.id) } });
+    } catch (e) {
+      toast(`Falha ao reordenar: ${(e as Error).message}`, "error");
+      mutate();
+    }
+  };
+
+  // grava a ordenação atual (da lista inteira, sem filtros) como a ordem manual
+  const applySort = async () => {
+    if (!confirm(`Gravar "${SORT_LABELS[sort.key]}" como a ordem desta lista? A ordem manual atual será substituída.`)) return;
+    const sorted = sortCards(cards, sort).map((c, i) => ({ ...c, position: i }));
+    mutate({ ...data!, cards: sorted }, { revalidate: false });
+    setSort({ key: "position", dir: 1 });
+    try {
+      await api(`/api/lists/${id}/reorder`, { method: "POST", json: { ids: sorted.map((c) => c.id) } });
+      toast("Ordem da lista atualizada");
     } catch (e) {
       toast(`Falha ao reordenar: ${(e as Error).message}`, "error");
       mutate();
@@ -160,6 +175,9 @@ function ListPageInner() {
           binderSize={binderSize}
           onBinderSize={setBinderSize}
           shown={filtered.length}
+          sort={sort}
+          onSort={setSort}
+          onApplySort={sort.key !== "position" || sort.dir !== 1 ? applySort : undefined}
         />
       </div>
 
