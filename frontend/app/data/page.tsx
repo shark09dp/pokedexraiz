@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { AlertTriangle, CheckCircle2, CloudDownload, DatabaseBackup, Download, FileJson, FolderSync, ImageDown, Loader2, RefreshCw, SquareDashed, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CloudDownload, DatabaseBackup, Download, FileJson, FolderSync, ImageDown, Loader2, RefreshCw, Sparkles, SquareDashed, Upload, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -340,6 +340,13 @@ export default function DataPage() {
           action="Baixar todos os sprites"
           onClick={() => job("sprites_all", "Download dos sprites")}
         />
+        {admin && <OpCard
+          icon={<Sparkles className="h-4 w-4" />}
+          title="Dados do catálogo"
+          text="Preenche o nº da Pokédex e a raridade de todas as cartas do catálogo (PokemonTCG Data e nome da carta). Usado pelo Para você e pelo Montar com IA; roda também ao sincronizar o catálogo."
+          action="Completar dados do catálogo"
+          onClick={() => job("catalog_details", "Dados do catálogo")}
+        />}
         {admin && <OpCard
           icon={<RefreshCw className="h-4 w-4" />}
           title="Preços online"

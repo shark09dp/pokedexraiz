@@ -215,6 +215,8 @@ export interface Me {
   email: string;
   role: "admin" | "user";
   must_change_password: boolean;
+  favorites: number[];
+  accent_type: string | null;
 }
 
 export interface AdminUser {
@@ -422,4 +424,33 @@ export interface DexSlot {
   dex: number;
   name: string | null;
   sprite: string | null;
+}
+
+export type TasteStyle = "illustration" | "fullart" | "ex" | "shiny" | "holo";
+export type TasteEra = "classic" | "middle" | "modern";
+
+export interface Taste {
+  favorites: number[];
+  generations: number[];
+  types: string[];
+  styles: TasteStyle[];
+  japanese: "no" | "also" | "only";
+  eras: TasteEra[];
+  budget: "low" | "mid" | "high" | "any";
+  size: "small" | "medium" | "large";
+  legendary: boolean;
+  accent_from_favorite: boolean;
+}
+
+export interface Suggestion {
+  key: string;
+  title: string;
+  reason: string;
+  sprites: { dex: number; sprite: string | null }[];
+  count: number;
+  owned: number;
+  dex_slots: string | null;
+  price_eur: number | null;
+  priced: number;
+  cards: CatalogResult[];
 }

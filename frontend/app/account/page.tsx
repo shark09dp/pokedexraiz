@@ -1,10 +1,12 @@
 "use client";
 
-import { LogOut } from "lucide-react";
+import { Heart, LogOut } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useSWRConfig } from "swr";
 import { useSession } from "@/components/AuthGate";
+import { Sprite } from "@/components/Sprite";
 import { useToast } from "@/components/Toast";
 import { api, logout } from "@/lib/api";
 import type { Me } from "@/lib/types";
@@ -58,6 +60,27 @@ export default function AccountPage() {
         <p className="mt-6 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-[13px] text-amber-800 dark:text-amber-300">
           Você entrou com uma senha provisória. Escolha uma senha nova para continuar.
         </p>
+      )}
+
+      {!me.must_change_password && (
+        <div className="panel mt-6 flex items-center gap-4 p-5">
+          <div className="flex shrink-0">
+            {me.favorites.length ? (
+              me.favorites.map((d, i) => <Sprite key={d} dex={d} className={i ? "-ml-4 h-14 w-14" : "h-14 w-14"} />)
+            ) : (
+              <Heart className="h-8 w-8 text-zinc-300" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[15px] font-semibold">Meu gosto</h2>
+            <p className="text-[12.5px] text-zinc-500">
+              {me.favorites.length ? "Favoritos, estilo e cor do app guiam as sugestões do Para você." : "Escolha seus Pokémon favoritos para receber sugestões de coleção."}
+            </p>
+          </div>
+          <Link href="/discover" className="btn">
+            {me.favorites.length ? "Editar" : "Escolher"}
+          </Link>
+        </div>
       )}
 
       <form onSubmit={change} className="panel mt-6 space-y-3 p-5">
