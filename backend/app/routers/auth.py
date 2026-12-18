@@ -72,6 +72,8 @@ def user_out(user: User) -> dict[str, Any]:
         "email": user.email,
         "role": user.role,
         "must_change_password": user.must_change_password,
+        "favorites": list(user.favorites or []),
+        "accent_type": user.accent_type,  # cor do app pelo tipo do 1º favorito (nulo = padrão)
     }
 
 

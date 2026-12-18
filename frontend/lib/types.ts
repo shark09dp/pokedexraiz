@@ -12,6 +12,8 @@ export interface ListSummary {
   color: string | null;
   description: string | null;
   collection_id: number | null;
+  /** só coleções: faixa da Pokédex ("1-151, 25") cujos números sem carta viram espaços vazios */
+  dex_slots?: string | null;
   position: number;
   source_file: string | null;
   count: number;
@@ -213,6 +215,8 @@ export interface Me {
   email: string;
   role: "admin" | "user";
   must_change_password: boolean;
+  favorites: number[];
+  accent_type: string | null;
 }
 
 export interface AdminUser {
@@ -393,4 +397,60 @@ export interface PhotoLayout {
   marks: { x1: number; y1: number; x2: number; y2: number }[];
   outline: [number, number][];
   warnings: string[];
+}
+
+export interface Generation {
+  gen: number;
+  region: string;
+  first: number;
+  last: number;
+}
+
+export interface SpeciesInfo {
+  dex: number;
+  name: string | null;
+  generation: number;
+  sprite: string | null;
+}
+
+export interface SpeciesData {
+  generations: Generation[];
+  species: SpeciesInfo[];
+}
+
+/** espaço vazio do fichário: número da Pokédex sem nenhuma carta na coleção */
+export interface DexSlot {
+  slot: true;
+  dex: number;
+  name: string | null;
+  sprite: string | null;
+}
+
+export type TasteStyle = "illustration" | "fullart" | "ex" | "shiny" | "holo";
+export type TasteEra = "classic" | "middle" | "modern";
+
+export interface Taste {
+  favorites: number[];
+  generations: number[];
+  types: string[];
+  styles: TasteStyle[];
+  japanese: "no" | "also" | "only";
+  eras: TasteEra[];
+  budget: "low" | "mid" | "high" | "any";
+  size: "small" | "medium" | "large";
+  legendary: boolean;
+  accent_from_favorite: boolean;
+}
+
+export interface Suggestion {
+  key: string;
+  title: string;
+  reason: string;
+  sprites: { dex: number; sprite: string | null }[];
+  count: number;
+  owned: number;
+  dex_slots: string | null;
+  price_eur: number | null;
+  priced: number;
+  cards: CatalogResult[];
 }

@@ -38,6 +38,12 @@ export function AuthGate({ children, shell }: { children: React.ReactNode; shell
     return () => window.removeEventListener("auth-required", expired);
   }, [mutate]);
 
+  // cor do app pelo tipo do 1º favorito (Minha conta → Meu gosto); sem ela, o índigo padrão
+  useEffect(() => {
+    if (me?.accent_type) document.documentElement.dataset.accent = me.accent_type;
+    else delete document.documentElement.dataset.accent;
+  }, [me?.accent_type]);
+
   useEffect(() => {
     if (isLoading) return;
     if (!me && !isPublic) router.replace(`/login?next=${encodeURIComponent(pathname)}`);

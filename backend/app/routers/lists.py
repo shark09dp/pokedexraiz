@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import pipelines
 from ..auth import current_user, get_my_list
 from ..db import get_session
 from ..images import media_url
@@ -15,6 +16,7 @@ from ..models import CardList, CatalogCard, ListCard, Set, User
 from ..parser import normalize_number
 from ..resolver import enrich_cards
 from ..serialize import Lookup, ref_price, serialize_card, serialize_cards
+from ..species import format_slots, parse_slots
 
 router = APIRouter(prefix="/api/lists", tags=["lists"], dependencies=[Depends(current_user)])
 
@@ -28,6 +30,7 @@ class ListIn(BaseModel):
     icon: str | None = None
     color: str | None = None
     collection_id: int | None = None
+    dex_slots: str | None = None
 
 
 class ListPatch(BaseModel):
@@ -37,6 +40,19 @@ class ListPatch(BaseModel):
     icon: str | None = None
     color: str | None = None
     collection_id: int | None = None
+    dex_slots: str | None = None
+
+
+def clean_dex_slots(kind: str, text: str | None) -> str | None:
+    """Faixa de espaços vazios na forma canônica; só coleções têm. Vazio desliga."""
+    if not (text or "").strip():
+        return None
+    if kind != "collection":
+        raise HTTPException(422, "Espaços vazios da Pokédex são só para coleções.")
+    try:
+        return format_slots(parse_slots(text))
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 async def check_collection_link(session: AsyncSession, user: User, lst_kind: str, collection_id: int | None, self_id: int | None = None) -> None:
@@ -78,6 +94,7 @@ def list_dict(lst: CardList, stats: dict[str, Any] | None = None) -> dict[str, A
         "color": lst.color,
         "description": lst.description,
         "collection_id": lst.collection_id,
+        "dex_slots": lst.dex_slots,
         "position": lst.position,
         "source_file": lst.source_file,
         "created_at": lst.created_at.isoformat() if lst.created_at else None,
@@ -125,10 +142,14 @@ async def get_lists(session: AsyncSession = Depends(get_session), user: User = D
 @router.post("")
 async def new_list(body: ListIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
     await check_collection_link(session, user, body.kind, body.collection_id)
+    dex_slots = clean_dex_slots(body.kind, body.dex_slots)
     lst = await create_list(session, user.id, body.name.strip() or "Nova lista", body.kind, body.icon, body.color, body.description)
     lst.collection_id = body.collection_id
+    lst.dex_slots = dex_slots
     await session.commit()
     await session.refresh(lst)
+    if dex_slots:
+        pipelines.start("sprites")
     return list_dict(lst, {"count": 0, "have_count": 0})
 
 
@@ -197,6 +218,11 @@ async def patch_list(list_id: int, body: ListPatch, session: AsyncSession = Depe
     kind = data.get("kind") or lst.kind
     if kind == "collection":
         data["collection_id"] = None  # virou coleção: deixa de apontar para outra
+    if "dex_slots" in data:
+        data["dex_slots"] = clean_dex_slots(kind, data["dex_slots"])
+    elif kind != "collection":
+        data["dex_slots"] = None  # deixou de ser coleção
+    new_slots = data.get("dex_slots") not in (None, lst.dex_slots)
     await check_collection_link(session, user, kind, data.get("collection_id", lst.collection_id), lst.id)
     if lst.kind == "collection" and kind != "collection":
         # deixou de ser coleção: as listas que apontavam para ela voltam a contar todas as coleções
@@ -205,6 +231,8 @@ async def patch_list(list_id: int, body: ListPatch, session: AsyncSession = Depe
         setattr(lst, k, v)
     await session.commit()
     await session.refresh(lst)
+    if new_slots:
+        pipelines.start("sprites")  # nomes e sprites da faixa nova
     return list_dict(lst)
 
 

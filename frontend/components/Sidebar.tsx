@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { Database, Inbox, LayoutGrid, LogOut, MessageCircle, Moon, Plus, Printer, Search, Shield, Sparkles, Sun, UserRound } from "lucide-react";
+import { Database, Heart, Inbox, LayoutGrid, LogOut, MessageCircle, Moon, Plus, Printer, Search, Shield, Sparkles, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -11,10 +11,12 @@ import { COLOR_DOT } from "@/lib/format";
 import type { ListSummary, Stats } from "@/lib/types";
 import { useSession } from "./AuthGate";
 import { JobsIndicator } from "./JobsIndicator";
+import { Sprite } from "./Sprite";
 import { useToast } from "./Toast";
 
 const NAV = [
   { href: "/lists", label: "Minhas Listas", icon: LayoutGrid },
+  { href: "/discover", label: "Para você", icon: Heart },
   { href: "/explore", label: "Explorador", icon: Search },
   { href: "/build", label: "Montar com IA", icon: Sparkles },
   { href: "/assistant", label: "Assistente", icon: MessageCircle },
@@ -94,7 +96,11 @@ export function Sidebar() {
                   : "text-zinc-600 hover:bg-zinc-100/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100",
               )}
             >
-              <Icon className="h-4 w-4" />
+              {href === "/discover" && me.favorites?.[0] ? (
+                <Sprite dex={me.favorites[0]} className="-m-1 h-6 w-6 text-[11px]" />
+              ) : (
+                <Icon className="h-4 w-4" />
+              )}
               {label}
               {href === "/pending" && pending > 0 && (
                 <span className="ml-auto rounded-full bg-amber-500/15 px-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">{pending}</span>
@@ -143,7 +149,15 @@ export function Sidebar() {
             className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1 text-[12.5px] text-zinc-600 hover:bg-zinc-100/70 dark:text-zinc-300 dark:hover:bg-zinc-800/60"
             title={`${me.email} · ${stats ? `${stats.images} imagens em cache` : ""}`}
           >
-            <UserRound className="h-4 w-4 shrink-0" />
+            {me.favorites?.length ? (
+              <span className="flex shrink-0">
+                {me.favorites.map((d, i) => (
+                  <Sprite key={d} dex={d} className={clsx("h-7 w-7 text-[11px]", i > 0 && "-ml-3")} />
+                ))}
+              </span>
+            ) : (
+              <UserRound className="h-4 w-4 shrink-0" />
+            )}
             <span className="truncate">{me.name}</span>
           </Link>
           <button onClick={toggleTheme} className="btn btn-ghost btn-icon" title="Alternar tema">
