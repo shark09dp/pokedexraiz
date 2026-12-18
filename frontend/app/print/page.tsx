@@ -9,8 +9,9 @@ import { CardThumb } from "@/components/CardImage";
 import { StudioTabs } from "@/components/photos/StudioTabs";
 import { useToast } from "@/components/Toast";
 import { api, downloadBlob } from "@/lib/api";
+import { GENERATIONS, isSlot, mergeSlots, missingSlots, parseSlots } from "@/lib/dex";
 import { COLOR_DOT, dex, fmtBRL } from "@/lib/format";
-import type { Card, ListDetail, ListSummary, PrintConfig, PrintLayout } from "@/lib/types";
+import type { Card, DexSlot, ListDetail, ListSummary, PrintConfig, PrintLayout, SpeciesData } from "@/lib/types";
 
 const DEFAULT: PrintConfig = {
   grid: "3x3",
@@ -23,6 +24,14 @@ const DEFAULT: PrintConfig = {
   footer_price: true,
   footer_set: true,
 };
+
+/** mesmos tons de backend/app/labels.py (GEN_TINT) */
+const GEN_TINT: Record<number, string> = {
+  1: "#fde2e2", 2: "#fdf0d5", 3: "#dcf5e3", 4: "#dce8fb", 5: "#ececec",
+  6: "#e3f0fb", 7: "#fde9d6", 8: "#ece1f8", 9: "#f9dcef",
+};
+
+type Item = Card | DexSlot;
 
 const GRIDS: { id: PrintConfig["grid"]; label: string; hint: string }[] = [
   { id: "2x2", label: "4", hint: "2×2" },
@@ -50,6 +59,7 @@ function PrintStudio() {
   const [listIds, setListIds] = useState<number[]>([]);
   const [source, setSource] = useState<Source>("to_print");
   const [order, setOrder] = useState<"list" | "dex">("list");
+  const [withSlots, setWithSlots] = useState(false);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [cfg, setCfg] = useState<PrintConfig>(DEFAULT);
   const [layout, setLayout] = useState<PrintLayout | null>(null);
@@ -62,6 +72,8 @@ function PrintStudio() {
     if (q) {
       setListIds(q.split(",").map(Number).filter(Boolean));
       setSource("all");
+      if (search.get("order") === "dex") setOrder("dex");
+      setWithSlots(search.get("slots") === "1");
     }
   }, [search]);
   useEffect(() => {
@@ -80,7 +92,20 @@ function PrintStudio() {
     if (order === "dex") return [...filtered].sort((a, b) => (a.pokedex_number ?? 9999) - (b.pokedex_number ?? 9999));
     return filtered;
   }, [details, source, order]);
-  const chosen = useMemo(() => pool.filter((c) => !excluded.has(c.id)), [pool, excluded]);
+  // espaços vazios da Pokédex das coleções escolhidas (como no fichário): só na ordem da Pokédex
+  const slotNumbers = useMemo(() => {
+    const out = new Set<number>();
+    for (const d of details ?? []) if (d.list.kind === "collection") parseSlots(d.list.dex_slots).forEach((n) => out.add(n));
+    return [...out].sort((a, b) => a - b);
+  }, [details]);
+  const { data: species } = useSWR<SpeciesData>(slotNumbers.length ? "/api/species" : null);
+  const slotsOn = withSlots && order === "dex" && slotNumbers.length > 0 && (source === "all" || source === "missing");
+  const slots = useMemo(
+    () => (slotsOn ? missingSlots((details ?? []).flatMap((d) => d.cards), slotNumbers, species?.species) : []),
+    [slotsOn, details, slotNumbers, species],
+  );
+  const chosenCards = useMemo(() => pool.filter((c) => !excluded.has(c.id)), [pool, excluded]);
+  const chosen = useMemo<Item[]>(() => (slots.length ? mergeSlots(chosenCards, slots, 1) : chosenCards), [chosenCards, slots]);
 
   useEffect(() => {
     let alive = true;
@@ -100,7 +125,7 @@ function PrintStudio() {
 
   const pages = useMemo(() => {
     if (!layout) return [];
-    const out: Card[][] = [];
+    const out: Item[][] = [];
     for (let i = 0; i < chosen.length; i += layout.per_page) out.push(chosen.slice(i, i + layout.per_page));
     return out;
   }, [chosen, layout]);
@@ -112,8 +137,9 @@ function PrintStudio() {
     if (!chosen.length) return;
     setBusy(true);
     try {
-      await downloadBlob("/api/print/pdf", { config: cfg, card_ids: chosen.map((c) => c.id) }, "pokedex-impressao.pdf");
-      toast(`PDF gerado: ${pages.length} página(s), ${chosen.length} cartas`);
+      const items = chosen.map((c) => (isSlot(c) ? { dex: c.dex } : { card_id: c.id }));
+      await downloadBlob("/api/print/pdf", { config: cfg, items }, "pokedex-impressao.pdf");
+      toast(`PDF gerado: ${pages.length} página(s), ${chosenCards.length} cartas${slots.length ? ` e ${slots.length} espaços` : ""}`);
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -174,13 +200,31 @@ function PrintStudio() {
             </div>
             <div className="mt-2 flex items-center justify-between text-[12px] text-zinc-500">
               <span>
-                {chosen.length} de {pool.length} cartas · {pages.length} página(s)
+                {chosenCards.length} de {pool.length} cartas{slots.length ? ` + ${slots.length} espaços` : ""} · {pages.length} página(s)
               </span>
               <select className="input h-7 w-auto text-[12px]" value={order} onChange={(e) => setOrder(e.target.value as "list" | "dex")}>
                 <option value="list">Ordem da lista</option>
                 <option value="dex">Ordem da Pokédex</option>
               </select>
             </div>
+            {slotNumbers.length > 0 && (
+              <div className="mt-3">
+                <Toggle
+                  label="Espaços vazios da Pokédex"
+                  checked={slotsOn}
+                  onChange={(v) => {
+                    setWithSlots(v);
+                    if (v) {
+                      setOrder("dex");
+                      if (source !== "all" && source !== "missing") setSource("all");
+                    }
+                  }}
+                />
+                <p className="mt-1 text-[11.5px] text-zinc-500">
+                  Etiqueta com sprite, número e nome no lugar de cada Pokémon que falta, como no fichário (ordem da Pokédex).
+                </p>
+              </div>
+            )}
             {source === "to_print" && pool.length === 0 && !isLoading && (
               <p className="mt-2 rounded-lg bg-zinc-50 p-2.5 text-[12px] text-zinc-500 dark:bg-zinc-800/60">
                 Nenhuma carta marcada para imprimir nessas listas. Marque com o ícone <Printer className="inline h-3 w-3" /> no fichário/tabela, ou escolha
@@ -356,7 +400,40 @@ function PrintStudio() {
   );
 }
 
-function Sheet({ page, layout, cfg }: { page: Card[]; layout: PrintLayout; cfg: PrintConfig }) {
+function SlotLabel({ slot, cw }: { slot: DexSlot; cw: number }) {
+  const g = GENERATIONS.find((x) => slot.dex >= x.first && slot.dex <= x.last);
+  const k = cw / 63; // mesmas proporções do PDF (labels.draw_label)
+  return (
+    <div
+      className="flex h-full w-full flex-col"
+      style={{ background: GEN_TINT[g?.gen ?? 0] ?? "#f4f4f5", border: "0.5pt solid #d4d4d8", borderRadius: `${3 * k}mm`, padding: `${4 * k}mm`, color: "#18181b" }}
+    >
+      <div className="flex items-start justify-between" style={{ height: `${8.5 * k}mm` }}>
+        <b style={{ fontSize: `${20 * k}pt`, lineHeight: 1 }}>{dex(slot.dex)}</b>
+        {g && (
+          <span className="text-right" style={{ fontSize: `${7 * k}pt`, lineHeight: 1.15, color: "#52525b" }}>
+            Geração {g.gen}
+            <br />
+            {g.region}
+          </span>
+        )}
+      </div>
+      <div className="flex aspect-square w-full items-center justify-center bg-white" style={{ border: "0.5pt solid #e4e4e7", borderRadius: `${2.5 * k}mm` }}>
+        {slot.sprite ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={slot.sprite} alt="" loading="eager" style={{ width: "90%", height: "90%", objectFit: "contain", imageRendering: "pixelated" }} />
+        ) : (
+          <span style={{ fontSize: `${48 * k}pt`, color: "#d4d4d8", fontWeight: 700 }}>?</span>
+        )}
+      </div>
+      <div className="flex flex-1 items-center justify-center truncate text-center font-bold" style={{ fontSize: `${Math.max(8, 15 - Math.max(0, (slot.name?.length ?? 0) - 10)) * k}pt` }}>
+        {slot.name ?? "—"}
+      </div>
+    </div>
+  );
+}
+
+function Sheet({ page, layout, cfg }: { page: Item[]; layout: PrintLayout; cfg: PrintConfig }) {
   const { width: cw, height: ch } = layout.card;
   const band = Math.min(5, ch * 0.08);
   const fs = Math.max(4.5, Math.min(6.5, band * 1.15));
@@ -364,6 +441,16 @@ function Sheet({ page, layout, cfg }: { page: Card[]; layout: PrintLayout; cfg: 
     <div className="sheet shadow-pop">
       {page.map((c, i) => {
         const slot = layout.slots[i];
+        if (isSlot(c))
+          return (
+            <div
+              key={`slot-${c.dex}`}
+              className="sheet-slot"
+              style={{ left: `${slot.x}mm`, top: `${slot.y}mm`, width: `${cw}mm`, height: `${ch}mm`, outline: cfg.cut_lines ? "0.25pt dashed #a1a1aa" : undefined }}
+            >
+              <SlotLabel slot={c} cw={cw} />
+            </div>
+          );
         const title = `${c.pokedex_number != null ? dex(c.pokedex_number) + " " : ""}${c.display_name}`;
         const subtitle = `${c.set_code ?? ""} ${c.number_full ?? "?"}`.trim();
         return (

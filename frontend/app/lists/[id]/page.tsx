@@ -181,7 +181,7 @@ function ListPageInner() {
           <Link href={`/explore?list=${id}`} className="btn">
             <Plus className="h-3.5 w-3.5" /> Adicionar cartas
           </Link>
-          <Link href={`/print?lists=${id}`} className="btn">
+          <Link href={`/print?lists=${id}${sort.key === "dex" ? "&order=dex" : ""}${slotsActive ? "&slots=1" : ""}`} className="btn">
             <Printer className="h-3.5 w-3.5" /> Imprimir lista
           </Link>
         </div>

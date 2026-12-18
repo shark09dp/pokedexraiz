@@ -6,7 +6,7 @@ import io
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from reportlab.lib.colors import Color, HexColor, white
@@ -108,6 +108,7 @@ class PrintCard:
     title: str
     subtitle: str
     price: str | None
+    label: Any = None  # labels.Label: espaço vazio da Pokédex, desenhado como etiqueta
 
 
 _FONT = "Helvetica"
@@ -155,7 +156,11 @@ def render_pdf(cfg: PrintConfig, cards: list[PrintCard], title: str = "Pokédex 
         for slot, card in zip(layout["slots"], page_cards):
             x, y = slot["x"] * mm, Y(slot["y"], ch)
             w, h = cw * mm, ch * mm
-            if card.image and card.image.exists():
+            if card.label is not None:
+                from .labels import draw_label  # labels importa este módulo
+
+                draw_label(c, x, y, w, h, card.label)
+            elif card.image and card.image.exists():
                 c.drawImage(str(card.image), x, y, width=w, height=h, preserveAspectRatio=False)
             else:
                 c.setFillColor(HexColor("#f4f4f5"))
@@ -169,7 +174,7 @@ def render_pdf(cfg: PrintConfig, cards: list[PrintCard], title: str = "Pokédex 
                 c.setFont(_FONT, size * 0.7)
                 c.setFillColor(HexColor("#52525b"))
                 c.drawCentredString(x + w / 2, y + h * 0.55 - size * 1.3, _fit_text(card.subtitle, _FONT, size * 0.7, w - 6 * mm))
-            if cfg.footer:
+            if cfg.footer and card.label is None:
                 band = min(5.0, ch * 0.08) * mm
                 c.setFillColor(Color(1, 1, 1, alpha=0.88))
                 c.rect(x, y, w, band, stroke=0, fill=1)

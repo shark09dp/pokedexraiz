@@ -102,9 +102,20 @@ async def test_labels_pdf(admin, make_client, monkeypatch, tmp_path):
     assert (await admin.post("/api/print/labels", json={"generations": [42]})).status_code == 422
     assert (await admin.post("/api/print/labels", json={"generations": []})).status_code == 422
 
+    # impressão da lista com os espaços vazios na ordem da Pokédex
+    card_id = (await admin.get(f"/api/lists/{col['id']}")).json()["cards"][0]["id"]
+    items = [{"card_id": card_id}, {"dex": 907}] + [{"dex": d} for d in range(908, 917)]
+    r = await admin.post("/api/print/pdf", json={"items": items})
+    assert r.status_code == 200, r.text
+    assert r.content.count(b"/Type /Page\n") == 2  # 1 carta + 10 espaços, 9 por folha
+    assert (await admin.post("/api/print/pdf", json={"items": [{"card_id": card_id, "dex": 907}]})).status_code == 422
+    assert (await admin.post("/api/print/pdf", json={"items": [{"dex": 2000}]})).status_code == 422
+
     other = await create_user(admin, make_client, "outra@example.com")
     r = await other.post("/api/print/labels", json={"generations": [9], "missing_in": col["id"]})
     assert r.status_code == 404
+    r = await other.post("/api/print/pdf", json={"items": [{"card_id": card_id}, {"dex": 907}]})
+    assert r.status_code == 200 and r.content.count(b"/Type /Page\n") == 1  # a carta alheia fica de fora
 
 
 def test_species_matcher():
