@@ -9,7 +9,7 @@ from . import photo_sessions, pipelines
 from .ai.errors import AiUnavailable
 from .config import settings
 from .images import images_dir
-from .routers import ai, auth, cards, catalog, imports, lists, photos, printing, species, system, users
+from .routers import ai, auth, cards, catalog, imports, lists, photos, printing, species, suggestions, system, users
 from .sources import close_client
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -28,7 +28,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Pokédex TCG", version="1.0.0", lifespan=lifespan)
 for r in (system.router, auth.router, users.router, lists.router, cards.router, catalog.router, imports.router, printing.router, ai.router,
-          photos.router, species.router):
+          photos.router, species.router, suggestions.router):
     app.include_router(r)
 
 

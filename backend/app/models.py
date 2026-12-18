@@ -39,6 +39,10 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Chamadas de IA por dia; vazio = o limite geral definido pelo administrador.
     ai_daily_limit: Mapped[int | None] = mapped_column(Integer)
+    # "Para você": 1 a 3 Pokémon favoritos (nº da Pokédex), filtros de gosto e a cor do app pelo tipo do 1º favorito
+    favorites: Mapped[list[int]] = mapped_column(ARRAY(Integer), default=list, server_default="{}")
+    taste: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    accent_type: Mapped[str | None] = mapped_column(String(12))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -164,6 +168,13 @@ class Species(Base):
 
     dex: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     name: Mapped[str] = mapped_column(String(60))
+    generation: Mapped[int | None] = mapped_column(Integer)
+    types: Mapped[list[str]] = mapped_column(ARRAY(String(12)), default=list, server_default="{}")  # fire, dragon...
+    evolution_chain: Mapped[int | None] = mapped_column(Integer, index=True)
+    evolves_from: Mapped[int | None] = mapped_column(Integer)
+    color: Mapped[str | None] = mapped_column(String(12))
+    legendary: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    mythical: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class CardList(Base):
