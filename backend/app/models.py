@@ -157,6 +157,15 @@ class CatalogCard(Base):
     __table_args__ = (Index("ix_card_cache_set_num", "set_id", "number_norm"),)
 
 
+class Species(Base):
+    """Nome de cada espécie da Pokédex nacional; o sprite fica em IMAGES_DIR/sprites/<dex>.png (fora do banco)."""
+
+    __tablename__ = "species"
+
+    dex: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(String(60))
+
+
 class CardList(Base):
     __tablename__ = "card_lists"
 
@@ -169,6 +178,8 @@ class CardList(Base):
     kind: Mapped[str] = mapped_column(String(20), default="custom")  # collection|wishlist|priority|substitution|custom
     # Listas que não são coleção podem apontar para a coleção que alimentam ("Tenho" e "Comprei" usam esta).
     collection_id: Mapped[int | None] = mapped_column(ForeignKey("card_lists.id", ondelete="SET NULL"))
+    # Só em coleções: faixa da Pokédex ("1-151, 25") cujos números sem carta viram espaços vazios no fichário.
+    dex_slots: Mapped[str | None] = mapped_column(String(200))
     icon: Mapped[str | None] = mapped_column(String(40))
     color: Mapped[str | None] = mapped_column(String(20))
     position: Mapped[int] = mapped_column(Integer, default=0)

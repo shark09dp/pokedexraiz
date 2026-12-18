@@ -12,6 +12,8 @@ export interface ListSummary {
   color: string | null;
   description: string | null;
   collection_id: number | null;
+  /** só coleções: faixa da Pokédex ("1-151, 25") cujos números sem carta viram espaços vazios */
+  dex_slots?: string | null;
   position: number;
   source_file: string | null;
   count: number;
@@ -393,4 +395,31 @@ export interface PhotoLayout {
   marks: { x1: number; y1: number; x2: number; y2: number }[];
   outline: [number, number][];
   warnings: string[];
+}
+
+export interface Generation {
+  gen: number;
+  region: string;
+  first: number;
+  last: number;
+}
+
+export interface SpeciesInfo {
+  dex: number;
+  name: string | null;
+  generation: number;
+  sprite: string | null;
+}
+
+export interface SpeciesData {
+  generations: Generation[];
+  species: SpeciesInfo[];
+}
+
+/** espaço vazio do fichário: número da Pokédex sem nenhuma carta na coleção */
+export interface DexSlot {
+  slot: true;
+  dex: number;
+  name: string | null;
+  sprite: string | null;
 }

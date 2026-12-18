@@ -10,10 +10,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import current_user, my_list_ids
+from .. import species
+from ..auth import current_user, get_my_list, my_list_ids
 from ..db import get_session
 from ..images import print_ready_path
-from ..models import ListCard, PrintPreset, User
+from ..labels import Label, render_labels
+from ..models import ListCard, PrintPreset, Species, User
 from ..printing import PrintCard, PrintConfig, compute_layout, render_pdf
 from ..serialize import Lookup, format_brl, ref_price
 
@@ -23,6 +25,13 @@ router = APIRouter(prefix="/api/print", tags=["print"], dependencies=[Depends(cu
 class PdfIn(BaseModel):
     config: PrintConfig = Field(default_factory=PrintConfig)
     card_ids: list[int]
+
+
+class LabelsIn(BaseModel):
+    generations: list[int] = Field(min_length=1)
+    missing_in: int | None = None  # só os números sem carta nesta lista
+    crop_marks: bool = True
+    cut_lines: bool = False
 
 
 class PresetIn(BaseModel):
@@ -71,6 +80,38 @@ async def pdf(body: PdfIn, session: AsyncSession = Depends(get_session), user: U
         data,
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="pokedex-impressao-{stamp}.pdf"'},
+    )
+
+
+@router.post("/labels")
+async def labels_pdf(body: LabelsIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> Response:
+    """Etiquetas 63x88 mm (sprite, número e nome) das gerações escolhidas."""
+    dexes = species.generation_dexes(body.generations)
+    if body.missing_in is not None:
+        await get_my_list(session, user, body.missing_in)
+        have = set((await session.execute(
+            select(ListCard.pokedex_number).where(ListCard.list_id == body.missing_in, ListCard.pokedex_number.is_not(None))
+        )).scalars())
+        dexes = [d for d in dexes if d not in have]
+    if not dexes:
+        raise HTTPException(422, "Nenhum número da Pokédex para imprimir com essa seleção.")
+    await species.ensure(dexes)  # baixa só nomes e sprites que ainda faltam
+    names = dict((await session.execute(select(Species.dex, Species.name).where(Species.dex.in_(dexes)))).all())
+
+    def build() -> bytes:
+        labels = []
+        for d in dexes:
+            gen, region = species.generation_of(d)
+            path = species.sprite_path(d)
+            labels.append(Label(dex=d, name=names.get(d), generation=gen, region=region, sprite=path if path.exists() else None))
+        return render_labels(labels, body.crop_marks, body.cut_lines)
+
+    data = await asyncio.to_thread(build)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="pokedex-etiquetas-{stamp}.pdf"'},
     )
 
 

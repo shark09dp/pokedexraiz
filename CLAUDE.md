@@ -22,7 +22,7 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 
 ### Mapa
 ```
-backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_ornaments.py, photo_sessions.py, fonts/, routers/}
+backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_ornaments.py, photo_sessions.py, species.py, labels.py, fonts/, routers/}
 backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11), assistant.py (F12: ferramentas de leitura + propostas)
 backend/alembic/versions/   migrações
 backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
@@ -31,7 +31,7 @@ compose.yaml + compose.override.yaml (develop) + compose.prod.yaml (produção)
 deploy/                     Caddyfile, backup.sh
 scripts/                    update-develop.ps1, register-auto-update.ps1
 .github/workflows/          ci.yml, images.yml, deploy-production.yml
-data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-sessions/ (fotos do estúdio, apagadas em 24 h), backups/, logs/
+data/                       FORA DO GIT: seed/ (JSONs pessoais), images/ (com sprites/ da Pokédex), photo-sessions/ (fotos do estúdio, apagadas em 24 h), backups/, logs/
 ```
 
 ---
@@ -73,6 +73,10 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-
 ### Estúdio de fotos (F13)
 - Cada peça é desenhada inteira por `photos.render_piece`: a prévia (resolução baixa) e o PDF (300 dpi) usam a mesma função. Fotos enviadas são pessoais: só em `data/photo-sessions/<dono>/<sessão>`, apagadas em 24 h, nunca no banco nem no backup. A fonte Caveat (OFL) fica em `backend/app/fonts/`. Estilos prontos ficam em `photos.STYLES`, cada um com `group` (a ordem dos grupos na tela é a da lista); montagens descrevem as posições das fotos em `cells` (frações da área interna); enfeites dos temas ficam em `photo_ornaments.py`, sorteados com semente fixa (prévia = PDF) e só nas áreas livres da página; o teste `EXPECTED_PER_PAGE` fixa quantas peças de cada estilo cabem na folha.
 
+### Espaços vazios e etiquetas da Pokédex
+- `card_lists.dex_slots` (só coleções) guarda a faixa na forma canônica (`species.parse_slots`/`format_slots`; o frontend repete o parse em `lib/dex.ts`). Os espaços são só visuais, calculados no frontend ao ordenar pela Pokédex: nunca viram linhas de `cards`. Gerações em `species.GENERATIONS` (repetidas em `lib/dex.ts`).
+- Sprites são da Nintendo: só em `IMAGES_DIR/sprites/<dex>.png`, baixados pelo `SourceClient` (`species.ensure`), nunca no git. Nomes na tabela `species` (CSV da PokeAPI). As etiquetas (`labels.render_labels`) usam o layout 3×3 de `printing.compute_layout` em tamanho real.
+
 ### Frontend
 15. A API é chamada só por `lib/api.ts`, via `/api` (mesma origem, pelo proxy).
 16. Telas e textos em pt-BR; cartões, chips e botões das classes de `app/globals.css`.
@@ -100,6 +104,7 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/, photo-
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
+| F14 | Espaços vazios da Pokédex nas coleções (sprites em pixel art) e etiquetas por geração no Estúdio de Impressão | Em andamento (`feature/espacos-pokedex`) |
 | F13 | Estúdio de fotos: abrir pasta, 76 estilos em 9 grupos (ímãs, instantâneas, montagens, álbuns, álbuns temáticos, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto

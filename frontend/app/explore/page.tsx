@@ -23,7 +23,7 @@ function ExploreInner() {
   const fromList = Number(search.get("list")) || null;
   const toast = useToast();
   const { mutate } = useSWRConfig();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => search.get("q") ?? ""); // ?q= vem do espaço vazio de uma coleção
   const [setId, setSetId] = useState("");
   const [debounced, setDebounced] = useState({ q: "", set: "" });
   const [target, setTarget] = useState<number | "">("");

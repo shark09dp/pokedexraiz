@@ -13,6 +13,7 @@ from .japanese import has_japanese_catalog, sync_japanese
 from .jobs import Job, jobs
 from .models import ImportRun, Set
 from .resolver import download_custom_images, enrich_cards, resolve_items, validate_by_dex
+from .species import MAX_DEX, configured_dexes, ensure, job_message
 
 log = logging.getLogger(__name__)
 
@@ -100,6 +101,15 @@ async def refresh_prices(job: Job) -> None:
     job.message = f"preços atualizados de {res['details']} cartas"
 
 
+async def sprites(job: Job) -> None:
+    """Nomes e sprites dos números usados como espaços vazios nas coleções."""
+    job.message = job_message(await ensure(await configured_dexes(), job))
+
+
+async def sprites_all(job: Job) -> None:
+    job.message = job_message(await ensure(list(range(1, MAX_DEX + 1)), job))
+
+
 def start(kind: str, meta: dict | None = None) -> Job:
     table = {
         "bootstrap": ("Preparando o sistema", bootstrap),
@@ -109,6 +119,8 @@ def start(kind: str, meta: dict | None = None) -> Job:
         "retry": ("Tentando resolver pendências", retry_unresolved),
         "images": ("Baixando imagens", refresh_images),
         "prices": ("Atualizando preços online", refresh_prices),
+        "sprites": ("Baixando sprites da Pokédex", sprites),
+        "sprites_all": ("Baixando todos os sprites da Pokédex", sprites_all),
     }
     label, fn = table[kind]
     return jobs.start(kind, label, fn, meta)

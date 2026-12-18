@@ -60,7 +60,7 @@ async def get_job(job_id: str) -> dict[str, Any]:
 
 @router.post("/jobs/{kind}")
 async def start_job(
-    kind: Literal["bootstrap", "sync", "seed", "resolve", "retry", "images", "prices"], user: User = Depends(current_user)
+    kind: Literal["bootstrap", "sync", "seed", "resolve", "retry", "images", "prices", "sprites", "sprites_all"], user: User = Depends(current_user)
 ) -> dict[str, Any]:
     if kind in ADMIN_JOBS and user.role != "admin":
         raise HTTPException(403, "Esta tarefa é só para administradores.")

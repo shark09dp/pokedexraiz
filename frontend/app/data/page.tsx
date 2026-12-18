@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { AlertTriangle, CheckCircle2, CloudDownload, DatabaseBackup, Download, FileJson, FolderSync, ImageDown, Loader2, RefreshCw, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CloudDownload, DatabaseBackup, Download, FileJson, FolderSync, ImageDown, Loader2, RefreshCw, SquareDashed, Upload, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -332,6 +332,13 @@ export default function DataPage() {
           text={stats ? `${stats.images} imagens em alta resolução no cache local (funciona offline). Baixa o que estiver faltando.` : "…"}
           action="Baixar imagens faltantes"
           onClick={() => job("images", "Download de imagens")}
+        />
+        <OpCard
+          icon={<SquareDashed className="h-4 w-4" />}
+          title="Sprites da Pokédex"
+          text="Sprites em pixel art e nomes das 1025 espécies, usados nos espaços vazios das coleções e nas etiquetas. Ligar a faixa numa coleção já baixa os dela; aqui baixa todos de uma vez (cerca de 2 MB)."
+          action="Baixar todos os sprites"
+          onClick={() => job("sprites_all", "Download dos sprites")}
         />
         {admin && <OpCard
           icon={<RefreshCw className="h-4 w-4" />}

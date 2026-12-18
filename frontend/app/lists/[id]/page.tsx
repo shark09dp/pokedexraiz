@@ -16,8 +16,9 @@ import { SORT_LABELS, TableView, sortCards, type SortKey } from "@/components/li
 import { useCardActions } from "@/components/list/useCardActions";
 import { useToast } from "@/components/Toast";
 import { api } from "@/lib/api";
+import { GENERATIONS, MAX_DEX, mergeSlots, missingSlots, parseSlots } from "@/lib/dex";
 import { COLOR_DOT, KIND_LABEL, fmtBRL } from "@/lib/format";
-import type { Card, Job, ListDetail, ListKind, ListSummary } from "@/lib/types";
+import type { Card, DexSlot, Job, ListDetail, ListKind, ListSummary, SpeciesData } from "@/lib/types";
 
 export default function ListPage() {
   return (
@@ -61,12 +62,22 @@ function ListPageInner() {
   // enquanto uma tarefa mexe nesta lista, atualiza as cartas para as imagens irem aparecendo
   const { data, error, mutate } = useSWR<ListDetail>(key, { refreshInterval: listBusy ? 2500 : 0 });
   const { data: summaries } = useSWR<ListSummary[]>("/api/lists");
+  const slotNumbers = useMemo(() => parseSlots(data?.list.dex_slots), [data?.list.dex_slots]);
+  // enquanto os sprites baixam, os espaços vão ganhando nome e imagem
+  const spritesBusy = !!jobs?.some((j) => j.kind.startsWith("sprites") && (j.status === "running" || j.status === "queued"));
+  const { data: species, mutate: mutateSpecies } = useSWR<SpeciesData>(slotNumbers.length ? "/api/species" : null, {
+    refreshInterval: spritesBusy ? 3000 : 0,
+  });
+  useEffect(() => {
+    if (!spritesBusy) mutateSpecies();
+  }, [spritesBusy, mutateSpecies]);
   const { update, replace, toggleOwned } = useCardActions(key);
 
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [view, setView] = usePersisted<"binder" | "table">("view", "binder");
   const [binderSize, setBinderSize] = usePersisted<9 | 12>("binderSize", 9);
   const [sort, setSort] = usePersisted<{ key: SortKey; dir: 1 | -1 }>(`sort:${id}`, { key: "position", dir: 1 });
+  const [showSlots, setShowSlots] = usePersisted<boolean>(`slots:${id}`, true);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [editing, setEditing] = useState(false);
 
@@ -74,6 +85,16 @@ function ListPageInner() {
   const cards = useMemo(() => data?.cards ?? [], [data]);
   const filtered = useMemo(() => sortCards(applyFilters(cards, filters), sort), [cards, filters, sort]);
   const canReorder = !isFiltered(filters) && sort.key === "position" && sort.dir === 1;
+  const missing = useMemo(() => missingSlots(cards, slotNumbers, species?.species), [cards, slotNumbers, species]);
+  const slotsActive = slotNumbers.length > 0 && showSlots && sort.key === "dex" && !isFiltered(filters);
+  const items = useMemo(() => (slotsActive ? mergeSlots(filtered, missing, sort.dir) : filtered), [slotsActive, filtered, missing, sort.dir]);
+  const slotHref = (s: DexSlot) => `/explore?list=${id}&q=${encodeURIComponent(s.name ?? String(s.dex))}`;
+  const toggleSlots = () => {
+    if (slotsActive) return setShowSlots(false);
+    setShowSlots(true);
+    if (sort.key !== "dex") setSort({ key: "dex", dir: 1 });
+    if (isFiltered(filters)) setFilters(EMPTY_FILTERS);
+  };
   const summary = summaries?.find((l) => String(l.id) === id);
   const openCard = openId != null ? cards.find((c) => c.id === openId) : undefined;
   const openIdx = openCard ? filtered.findIndex((c) => c.id === openCard.id) : -1;
@@ -150,6 +171,7 @@ function ListPageInner() {
                 Tenho {summary.have_count} de {summary.count}
                 {!!summary.value_total && ` · referência total ${fmtBRL(summary.value_total)}`}
                 {summary.kind !== "collection" && !!summary.value_missing && ` · falta ${fmtBRL(summary.value_missing)}`}
+                {slotNumbers.length > 0 && ` · Pokédex ${slotNumbers.length - missing.length} de ${slotNumbers.length}`}
                 {!!summary.paid_total && ` · pago ${fmtBRL(summary.paid_total)}`}
               </p>
             )}
@@ -178,6 +200,7 @@ function ListPageInner() {
           sort={sort}
           onSort={setSort}
           onApplySort={sort.key !== "position" || sort.dir !== 1 ? applySort : undefined}
+          slots={slotNumbers.length ? { active: slotsActive, count: missing.length, onToggle: toggleSlots } : undefined}
         />
       </div>
 
@@ -191,7 +214,8 @@ function ListPageInner() {
 
       {data && view === "binder" && (
         <BinderView
-          cards={filtered}
+          cards={items}
+          slotHref={slotHref}
           perPage={binderSize}
           canReorder={canReorder}
           onOpen={(c) => setOpen(c.id)}
@@ -202,7 +226,8 @@ function ListPageInner() {
       )}
       {data && view === "table" && (
         <TableView
-          cards={filtered}
+          items={items}
+          slotHref={slotHref}
           canReorder={canReorder}
           selected={selected}
           onSelect={setSelected}
@@ -296,6 +321,7 @@ function EditListDialog({
   const [icon, setIcon] = useState(list.icon ?? "list");
   const [description, setDescription] = useState(list.description ?? "");
   const [collectionId, setCollectionId] = useState<number | null>(list.collection_id);
+  const [dexSlots, setDexSlots] = useState(list.dex_slots ?? "");
   const { data: lists } = useSWR<ListSummary[]>("/api/lists");
   const collections = lists?.filter((l) => l.kind === "collection" && l.id !== list.id) ?? [];
 
@@ -303,7 +329,15 @@ function EditListDialog({
     try {
       await api(`/api/lists/${list.id}`, {
         method: "PATCH",
-        json: { name, kind, color, icon, description: description || null, collection_id: kind === "collection" ? null : collectionId },
+        json: {
+          name,
+          kind,
+          color,
+          icon,
+          description: description || null,
+          collection_id: kind === "collection" ? null : collectionId,
+          dex_slots: kind === "collection" ? dexSlots.trim() || null : null,
+        },
       });
     } catch (e) {
       toast((e as Error).message, "error");
@@ -342,6 +376,31 @@ function EditListDialog({
               <p className="mt-1 text-[11.5px] text-zinc-500">Cada carta de uma coleção é uma cópia física. As coleções definem o selo “Tenho” nas outras listas.</p>
             )}
           </label>
+          {kind === "collection" && (
+            <div>
+              <span className="label">Espaços vazios da Pokédex</span>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                <button className={clsx("chip", !dexSlots.trim() && "border-accent-500 text-accent-600")} onClick={() => setDexSlots("")}>
+                  Desligado
+                </button>
+                {GENERATIONS.map((g) => {
+                  const v = `${g.first}-${g.last}`;
+                  return (
+                    <button key={g.gen} className={clsx("chip", dexSlots.trim() === v && "border-accent-500 text-accent-600")} onClick={() => setDexSlots(v)}>
+                      {g.region}
+                    </button>
+                  );
+                })}
+                <button className={clsx("chip", dexSlots.trim() === `1-${MAX_DEX}` && "border-accent-500 text-accent-600")} onClick={() => setDexSlots(`1-${MAX_DEX}`)}>
+                  Nacional
+                </button>
+              </div>
+              <input className="input mt-1.5" placeholder="Ex.: 1-151 ou 1-9, 25, 133" value={dexSlots} onChange={(e) => setDexSlots(e.target.value)} />
+              <p className="mt-1 text-[11.5px] text-zinc-500">
+                Ordenando por Nº da Pokédex, cada número desta faixa sem carta aparece como um espaço com o sprite do Pokémon.
+              </p>
+            </div>
+          )}
           {kind !== "collection" && (
             <label className="block">
               <span className="label">Coleção ligada</span>

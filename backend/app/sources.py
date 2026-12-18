@@ -57,7 +57,7 @@ class SourceClient:
     async def tcgdex(self, lang: str, path: str) -> Any:
         return await self.get_json(f"{settings.tcgdex_base}/{lang}/{path}")
 
-    async def download(self, url: str) -> tuple[bytes, str] | None:
+    async def download(self, url: str, min_bytes: int = 1000) -> tuple[bytes, str] | None:
         try:
             r = await self._get(url)
         except Exception as e:  # noqa: BLE001
@@ -66,7 +66,7 @@ class SourceClient:
         if r is None:
             return None
         mime = r.headers.get("content-type", "").split(";")[0].strip()
-        if not mime.startswith("image/") or len(r.content) < 1000:
+        if not mime.startswith("image/") or len(r.content) < min_bytes:
             return None
         return r.content, mime
 
