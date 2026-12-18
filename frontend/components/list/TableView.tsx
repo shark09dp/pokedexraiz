@@ -4,10 +4,12 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type D
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { AlertTriangle, ArrowDown, ArrowUp, GripVertical } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, GripVertical, Plus } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { isSlot } from "@/lib/dex";
 import { dex, fmtBRL, fmtEUR, fmtUSD, parseBRNumber, priceRange } from "@/lib/format";
-import type { Card } from "@/lib/types";
+import type { Card, DexSlot } from "@/lib/types";
 import { CardThumb } from "../CardImage";
 import { PrintToggle, StatusPill } from "./StatusPill";
 
@@ -28,7 +30,8 @@ export const SORT_LABELS: Record<SortKey, string> = {
 };
 
 interface Props {
-  cards: Card[];
+  /** cartas e, ordenando pela Pokédex, os espaços vazios da coleção */
+  items: (Card | DexSlot)[];
   canReorder: boolean;
   selected: Set<number>;
   onSelect: (ids: Set<number>) => void;
@@ -38,6 +41,7 @@ interface Props {
   onReorder: (activeId: number, overId: number) => void;
   sort: { key: SortKey; dir: 1 | -1 };
   onSort: (s: { key: SortKey; dir: 1 | -1 }) => void;
+  slotHref?: (s: DexSlot) => string;
 }
 
 const collator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
@@ -95,7 +99,8 @@ export function sortCards(cards: Card[], sort: { key: SortKey; dir: 1 | -1 }): C
   });
 }
 
-export function TableView({ cards, canReorder, selected, onSelect, onOpen, onToggleOwned, onUpdate, onReorder, sort, onSort }: Props) {
+export function TableView({ items, canReorder, selected, onSelect, onOpen, onToggleOwned, onUpdate, onReorder, sort, onSort, slotHref }: Props) {
+  const cards = useMemo(() => items.filter((c): c is Card => !isSlot(c)), [items]);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const ids = useMemo(() => cards.map((c) => c.id), [cards]);
   const allSelected = cards.length > 0 && cards.every((c) => selected.has(c.id));
@@ -148,7 +153,10 @@ export function TableView({ cards, canReorder, selected, onSelect, onOpen, onTog
           </thead>
           <SortableContext items={ids} strategy={verticalListSortingStrategy} disabled={!canReorder}>
             <tbody>
-              {cards.map((c) => (
+              {items.map((c) =>
+                isSlot(c) ? (
+                  <SlotRow key={`slot-${c.dex}`} slot={c} href={slotHref?.(c)} />
+                ) : (
                 <Row
                   key={c.id}
                   card={c}
@@ -164,12 +172,13 @@ export function TableView({ cards, canReorder, selected, onSelect, onOpen, onTog
                   onToggleOwned={onToggleOwned}
                   onUpdate={onUpdate}
                 />
-              ))}
+                ),
+              )}
             </tbody>
           </SortableContext>
         </table>
       </DndContext>
-      {cards.length === 0 && <div className="p-10 text-center text-[13px] text-zinc-400">Nenhuma carta com esses filtros.</div>}
+      {items.length === 0 && <div className="p-10 text-center text-[13px] text-zinc-400">Nenhuma carta com esses filtros.</div>}
     </div>
   );
 }
@@ -267,6 +276,35 @@ function Row({
         <InlineText value={c.notes} placeholder="Adicionar nota…" onSave={(v) => onUpdate(c, { notes: v })} />
       </td>
       <td />
+    </tr>
+  );
+}
+
+function SlotRow({ slot, href }: { slot: DexSlot; href?: string }) {
+  return (
+    <tr className="group border-b border-dashed border-zinc-200 text-zinc-400 last:border-0 dark:border-zinc-800">
+      <td />
+      <td />
+      <td className="px-2 tabular-nums">{dex(slot.dex)}</td>
+      <td className="px-2 py-1.5" colSpan={8}>
+        <span className="flex items-center gap-2.5">
+          <span className="flex w-8 justify-center">
+            {slot.sprite ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={slot.sprite} alt="" className="h-8 w-8 opacity-70 [image-rendering:pixelated]" loading="lazy" />
+            ) : (
+              <span className="text-[15px] font-semibold">?</span>
+            )}
+          </span>
+          <span className="font-medium">{slot.name ?? "—"}</span>
+          <span className="chip py-0">falta</span>
+          {href && (
+            <Link href={href} className="btn btn-ghost h-7 text-[12px] opacity-0 transition group-hover:opacity-100">
+              <Plus className="h-3.5 w-3.5" /> Adicionar carta
+            </Link>
+          )}
+        </span>
+      </td>
     </tr>
   );
 }

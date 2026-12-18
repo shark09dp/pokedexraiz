@@ -14,27 +14,32 @@ import {
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { isSlot } from "@/lib/dex";
 import { dex } from "@/lib/format";
-import type { Card } from "@/lib/types";
+import type { Card, DexSlot } from "@/lib/types";
 import { CardImage } from "../CardImage";
 import { PrintToggle, StatusPill } from "./StatusPill";
 
 interface Props {
-  cards: Card[];
+  /** cartas e, ordenando pela Pokédex, os espaços vazios da coleção */
+  cards: (Card | DexSlot)[];
   perPage: 9 | 12;
   canReorder: boolean;
   onOpen: (c: Card) => void;
   onToggleOwned: (c: Card) => void;
   onTogglePrint: (c: Card) => void;
   onReorder: (activeId: number, overId: number) => void;
+  /** destino do clique num espaço vazio (adicionar carta daquele Pokémon) */
+  slotHref?: (s: DexSlot) => string;
 }
 
-export function BinderView({ cards, perPage, canReorder, onOpen, onToggleOwned, onTogglePrint, onReorder }: Props) {
+export function BinderView({ cards, perPage, canReorder, onOpen, onToggleOwned, onTogglePrint, onReorder, slotHref }: Props) {
   const cols = perPage === 9 ? 3 : 4;
   const pages = useMemo(() => {
-    const out: Card[][] = [];
+    const out: (Card | DexSlot)[][] = [];
     for (let i = 0; i < cards.length; i += perPage) out.push(cards.slice(i, i + perPage));
     return out.length ? out : [[]];
   }, [cards, perPage]);
@@ -71,9 +76,9 @@ export function BinderView({ cards, perPage, canReorder, onOpen, onToggleOwned, 
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const visibleIds = visible.flat().map((c) => c.id);
+  const visibleIds = visible.flat().flatMap((c) => (isSlot(c) ? [] : [c.id]));
 
-  const onDragStart = (e: DragStartEvent) => setDragging(cards.find((c) => c.id === e.active.id) ?? null);
+  const onDragStart = (e: DragStartEvent) => setDragging(cards.find((c): c is Card => !isSlot(c) && c.id === e.active.id) ?? null);
   const onDragEnd = (e: DragEndEvent) => {
     setDragging(null);
     if (e.over && e.active.id !== e.over.id) onReorder(Number(e.active.id), Number(e.over.id));
@@ -92,6 +97,7 @@ export function BinderView({ cards, perPage, canReorder, onOpen, onToggleOwned, 
                 <div className={clsx("grid gap-3", cols === 3 ? "grid-cols-3" : "grid-cols-4")}>
                   {Array.from({ length: perPage }).map((_, i) => {
                     const card = page[i];
+                    if (card && isSlot(card)) return <SlotPocket key={`slot-${card.dex}`} slot={card} href={slotHref?.(card)} />;
                     return card ? (
                       <Pocket
                         key={card.id}
@@ -193,5 +199,38 @@ function Pocket({
         <span className="shrink-0 tabular-nums text-zinc-400">{card.card_number}</span>
       </div>
     </div>
+  );
+}
+
+/** Bolso reservado: sprite em pixel art, número e nome do Pokémon que ainda falta na coleção. */
+function SlotPocket({ slot, href }: { slot: DexSlot; href?: string }) {
+  const body = (
+    <>
+      <div className="relative flex aspect-card flex-col items-center justify-center rounded-[4.5%/3.2%] border border-dashed border-zinc-300 bg-white/50 transition group-hover:border-accent-400 group-hover:bg-white dark:border-zinc-700 dark:bg-zinc-900/40 dark:group-hover:bg-zinc-900">
+        <span className="absolute left-2 top-1.5 text-[12px] font-semibold tabular-nums text-zinc-400">{dex(slot.dex)}</span>
+        {slot.sprite ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={slot.sprite} alt="" className="w-[78%] opacity-80 [image-rendering:pixelated] group-hover:opacity-100" loading="lazy" />
+        ) : (
+          <span className="text-[32px] font-semibold text-zinc-300 dark:text-zinc-700">?</span>
+        )}
+        <span className="absolute bottom-2 flex items-center gap-1 text-[11px] font-medium text-accent-600 opacity-0 transition group-hover:opacity-100 dark:text-accent-400">
+          <Plus className="h-3 w-3" /> Adicionar carta
+        </span>
+      </div>
+      <div className="mt-1.5 flex items-baseline justify-between gap-1 px-0.5 text-[11px] leading-tight text-zinc-400">
+        <span className="truncate">
+          <span className="tabular-nums">{dex(slot.dex)}</span> {slot.name ?? ""}
+        </span>
+        <span className="shrink-0">falta</span>
+      </div>
+    </>
+  );
+  return href ? (
+    <Link href={href} className="group block" title={`Adicionar ${slot.name ?? dex(slot.dex)} à coleção`}>
+      {body}
+    </Link>
+  ) : (
+    <div className="group">{body}</div>
   );
 }

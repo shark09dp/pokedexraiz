@@ -75,7 +75,7 @@ async def app(database):
 
     async with engine.begin() as conn:
         tables = ("users, card_lists, cards, import_runs, print_presets, card_cache, sets, images, set_aliases, "
-                  "app_settings, ai_credentials, ai_usage")
+                  "app_settings, ai_credentials, ai_usage, species")
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     auth.reset_attempts()
     yield fastapi_app

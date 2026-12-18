@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, BookOpen, Filter, ListOrdered, Rows3, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, BookOpen, Filter, ListOrdered, Rows3, Search, SquareDashed, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Card } from "@/lib/types";
 import { SORT_LABELS, type SortKey } from "./TableView";
@@ -62,6 +62,7 @@ export function FilterBar({
   sort,
   onSort,
   onApplySort,
+  slots,
 }: {
   cards: Card[];
   filters: Filters;
@@ -75,6 +76,8 @@ export function FilterBar({
   onSort: (s: { key: SortKey; dir: 1 | -1 }) => void;
   /** grava a ordenação atual como ordem da lista (só quando há ordenação ativa) */
   onApplySort?: () => void;
+  /** coleções com faixa da Pokédex: mostrar/ocultar os espaços vazios */
+  slots?: { active: boolean; count: number; onToggle: () => void };
 }) {
   const [more, setMore] = useState(false);
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch });
@@ -145,6 +148,22 @@ export function FilterBar({
           </button>
         )}
         <span className="text-[12px] text-zinc-400">{shown} cartas</span>
+        {slots && (
+          <button
+            className={clsx("btn h-8", slots.active && "border-accent-500 text-accent-600 dark:text-accent-400")}
+            onClick={slots.onToggle}
+            title={
+              isFiltered(filters)
+                ? "Limpe os filtros para ver os espaços vazios"
+                : slots.active
+                  ? "Ocultar os espaços dos Pokémon que faltam"
+                  : "Mostrar, em ordem de Pokédex, os espaços dos Pokémon que faltam"
+            }
+          >
+            <SquareDashed className="h-3.5 w-3.5" /> Espaços vazios
+            <span className="text-[10.5px] tabular-nums opacity-60">{slots.count}</span>
+          </button>
+        )}
         <div className="ml-auto flex items-center gap-2">
           <div className="flex items-center gap-1">
             <select
