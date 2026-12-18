@@ -12,7 +12,7 @@ import logging
 import re
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +28,14 @@ log = logging.getLogger(__name__)
 
 MAX_DEX = 1025
 SPRITE_URL = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/{dex}.png"
+POKEAPI_CSV = "https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/{name}.csv"
+# tipos (identificador da PokeAPI -> nome em português)
+TYPE_PT: dict[str, str] = {
+    "normal": "Normal", "fire": "Fogo", "water": "Água", "grass": "Planta", "electric": "Elétrico", "ice": "Gelo",
+    "fighting": "Lutador", "poison": "Venenoso", "ground": "Terrestre", "flying": "Voador", "psychic": "Psíquico",
+    "bug": "Inseto", "rock": "Pedra", "ghost": "Fantasma", "dragon": "Dragão", "dark": "Sombrio", "steel": "Aço",
+    "fairy": "Fada",
+}
 # (geração, região, primeiro, último)
 GENERATIONS: list[tuple[int, str, int, int]] = [
     (1, "Kanto", 1, 151),
@@ -93,31 +101,74 @@ def sprite_url(dex: int) -> str | None:
     return f"/media/sprites/{dex}.png" if sprite_path(dex).exists() else None
 
 
-async def _load_names(session: AsyncSession) -> int:
-    text = await get_client().text(SPECIES_CSV)
-    if not text:
-        return 0
-    rows = [
-        {"dex": int(r["pokemon_species_id"]), "name": r["name"][:60]}
-        for r in csv.DictReader(io.StringIO(text))
-        if r["local_language_id"] == LANG_EN and r["name"] and int(r["pokemon_species_id"]) <= MAX_DEX
+async def _csv(url: str) -> list[dict[str, str]]:
+    text = await get_client().text(url)
+    return list(csv.DictReader(io.StringIO(text))) if text else []
+
+
+async def _load_species_data(session: AsyncSession) -> int:
+    """Nome, geração, tipos, cadeia evolutiva, cor e lendário/mítico das 1025 espécies (CSVs da PokeAPI)."""
+    names_csv, species_csv, types_csv, poke_types_csv, colors_csv = [
+        await _csv(u) for u in (
+            SPECIES_CSV,
+            POKEAPI_CSV.format(name="pokemon_species"),
+            POKEAPI_CSV.format(name="types"),
+            POKEAPI_CSV.format(name="pokemon_types"),
+            POKEAPI_CSV.format(name="pokemon_colors"),
+        )
     ]
+    names = {int(r["pokemon_species_id"]): r["name"][:60] for r in names_csv if r["local_language_id"] == LANG_EN and r["name"]}
+    type_ids = {r["id"]: r["identifier"] for r in types_csv}
+    colors = {r["id"]: r["identifier"] for r in colors_csv}
+    types: dict[int, list[tuple[int, str]]] = {}
+    for r in poke_types_csv:  # pokemon_id até 1025 = forma padrão da espécie
+        pid = int(r["pokemon_id"])
+        if pid <= MAX_DEX and type_ids.get(r["type_id"]) in TYPE_PT:
+            types.setdefault(pid, []).append((int(r["slot"]), type_ids[r["type_id"]]))
+    rows = []
+    for r in species_csv:
+        dex = int(r["id"])
+        if dex > MAX_DEX or dex not in names:
+            continue
+        rows.append({
+            "dex": dex,
+            "name": names[dex],
+            "generation": int(r["generation_id"]) if r["generation_id"] else None,
+            "types": [t for _, t in sorted(types.get(dex, []))],
+            "evolution_chain": int(r["evolution_chain_id"]) if r["evolution_chain_id"] else None,
+            "evolves_from": int(r["evolves_from_species_id"]) if r["evolves_from_species_id"] else None,
+            "color": colors.get(r["color_id"]),
+            "legendary": r["is_legendary"] == "1",
+            "mythical": r["is_mythical"] == "1",
+        })
+    if not rows:  # sem a tabela completa, ao menos os nomes
+        rows = [{"dex": d, "name": n} for d, n in names.items() if d <= MAX_DEX]
     if rows:
-        stmt = insert(Species).values(rows)
-        await session.execute(stmt.on_conflict_do_update(index_elements=[Species.dex], set_={"name": stmt.excluded.name}))
+        for i in range(0, len(rows), 500):
+            stmt = insert(Species).values(rows[i : i + 500])
+            await session.execute(stmt.on_conflict_do_update(
+                index_elements=[Species.dex], set_={k: stmt.excluded[k] for k in rows[0] if k != "dex"},
+            ))
         await session.commit()
     return len(rows)
+
+
+async def ensure_species_data(job: Job | None = None) -> int:
+    """Baixa os dados da Pokédex se faltar espécie ou se ainda não tiverem geração (antes da F15 só havia nomes)."""
+    async with SessionLocal() as s:
+        total, complete = (await s.execute(select(func.count(), func.count(Species.generation)))).one()
+        if total >= MAX_DEX and complete >= MAX_DEX:
+            return 0
+        if job:
+            job.set_step("Baixando dados da Pokédex")
+        return await _load_species_data(s)
 
 
 async def ensure(dexes: list[int], job: Job | None = None) -> dict[str, int]:
     """Garante nomes e sprites dos números pedidos; baixa só o que falta."""
     out = {"names": 0, "sprites": 0, "missing": 0}
-    async with SessionLocal() as s:
-        known = set((await s.execute(select(Species.dex).where(Species.dex.in_(dexes)))).scalars()) if dexes else set()
-        if len(known) < len(set(dexes)):
-            if job:
-                job.set_step("Baixando nomes da Pokédex")
-            out["names"] = await _load_names(s)
+    if dexes:
+        out["names"] = await ensure_species_data(job)
     todo = [d for d in dexes if not sprite_path(d).exists()]
     if job:
         job.set_step("Baixando sprites da Pokédex", len(todo))
@@ -158,3 +209,34 @@ def job_message(res: dict[str, int]) -> str:
     if res["missing"]:
         msg += f"; {res['missing']} indisponíveis na fonte"
     return msg
+
+
+class SpeciesMatcher:
+    """Acha as espécies citadas no nome de uma carta ("Team Rocket's Mewtwo ex" -> 150), da mais longa para a mais
+    curta e com fronteira de palavra (Mew não casa com Mewtwo)."""
+
+    def __init__(self, names: dict[int, str]) -> None:
+        by_name = {self.norm(n): d for d, n in names.items() if n}
+        alts = sorted(by_name, key=len, reverse=True)
+        self.by_name = by_name
+        self.rx = re.compile(r"(?<![a-z0-9])(" + "|".join(re.escape(a) for a in alts) + r")(?![a-z0-9])") if alts else None
+
+    @staticmethod
+    def norm(text: str) -> str:
+        t = text.lower().replace("’", "'").replace("‘", "'")
+        return re.sub(r"\s+(?=[♀♂])", "", t)
+
+    def find(self, card_name: str) -> list[int]:
+        if not self.rx or not card_name:
+            return []
+        out: list[int] = []
+        for m in self.rx.finditer(self.norm(card_name)):
+            d = self.by_name[m.group(1)]
+            if d not in out:
+                out.append(d)
+        return out
+
+
+async def matcher() -> SpeciesMatcher:
+    async with SessionLocal() as s:
+        return SpeciesMatcher(dict((await s.execute(select(Species.dex, Species.name))).all()))

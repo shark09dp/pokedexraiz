@@ -105,3 +105,18 @@ async def test_labels_pdf(admin, make_client, monkeypatch, tmp_path):
     other = await create_user(admin, make_client, "outra@example.com")
     r = await other.post("/api/print/labels", json={"generations": [9], "missing_in": col["id"]})
     assert r.status_code == 404
+
+
+def test_species_matcher():
+    from app.species import SpeciesMatcher
+
+    m = SpeciesMatcher({29: "Nidoran♀", 83: "Farfetch’d", 122: "Mr. Mime", 150: "Mewtwo", 151: "Mew", 25: "Pikachu",
+                        644: "Zekrom", 474: "Porygon-Z", 137: "Porygon"})
+    assert m.find("Team Rocket's Mewtwo ex") == [150]
+    assert m.find("Mew ex") == [151]
+    assert m.find("Nidoran ♀") == [29]
+    assert m.find("Farfetch'd") == [83]
+    assert m.find("Mr. Mime") == [122]
+    assert m.find("Pikachu & Zekrom-GX") == [25, 644]
+    assert m.find("Porygon-Z") == [474]
+    assert m.find("Professor's Research") == []

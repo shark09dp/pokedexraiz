@@ -9,14 +9,8 @@ export default {
         sans: ["var(--font-inter)", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       colors: {
-        accent: {
-          50: "#eef2ff",
-          100: "#e0e7ff",
-          400: "#818cf8",
-          500: "#6366f1",
-          600: "#4f46e5",
-          700: "#4338ca",
-        },
+        // variáveis em app/globals.css: o tema muda pelo tipo do Pokémon favorito (data-accent no <html>)
+        accent: Object.fromEntries([50, 100, 400, 500, 600, 700].map((k) => [k, `rgb(var(--accent-${k}) / <alpha-value>)`])),
       },
       aspectRatio: { card: "63 / 88" },
       boxShadow: {

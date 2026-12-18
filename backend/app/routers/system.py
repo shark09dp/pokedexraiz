@@ -22,7 +22,7 @@ async def health(session: AsyncSession = Depends(get_session)) -> dict[str, Any]
 
 
 # Tarefas que mexem no catálogo de todos ou baixam muito: só o administrador dispara.
-ADMIN_JOBS = {"bootstrap", "sync", "seed", "prices"}
+ADMIN_JOBS = {"bootstrap", "sync", "seed", "prices", "catalog_details"}
 
 
 @router.get("/stats")
@@ -60,7 +60,8 @@ async def get_job(job_id: str) -> dict[str, Any]:
 
 @router.post("/jobs/{kind}")
 async def start_job(
-    kind: Literal["bootstrap", "sync", "seed", "resolve", "retry", "images", "prices", "sprites", "sprites_all"], user: User = Depends(current_user)
+    kind: Literal["bootstrap", "sync", "seed", "resolve", "retry", "images", "prices", "sprites", "sprites_all", "catalog_details", "taste"],
+    user: User = Depends(current_user)
 ) -> dict[str, Any]:
     if kind in ADMIN_JOBS and user.role != "admin":
         raise HTTPException(403, "Esta tarefa é só para administradores.")

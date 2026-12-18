@@ -22,7 +22,7 @@ Aplicação web para gerenciar coleções e listas de desejos de Pokémon TCG: c
 
 ### Mapa
 ```
-backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_ornaments.py, photo_sessions.py, species.py, labels.py, fonts/, routers/}
+backend/app/{main.py, config.py, models.py, auth.py, parser.py, catalog.py, japanese.py, resolver.py, importer.py, pipelines.py, printing.py, photos.py, photo_ornaments.py, photo_sessions.py, species.py, labels.py, catalog_details.py, suggestions.py, fonts/, routers/}
 backend/app/ai/             config.py (resolve provedor/modelo/chave), providers.py (Gemini/Claude), client.py (generate único), prompts.py, errors.py, importing.py (F10), building.py (F11), assistant.py (F12: ferramentas de leitura + propostas)
 backend/alembic/versions/   migrações
 backend/tests/              pytest (API num banco próprio <banco>_test, recriado a cada execução)
@@ -77,6 +77,11 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/ (com sp
 - `card_lists.dex_slots` (só coleções) guarda a faixa na forma canônica (`species.parse_slots`/`format_slots`; o frontend repete o parse em `lib/dex.ts`). Os espaços são só visuais, calculados no frontend ao ordenar pela Pokédex: nunca viram linhas de `cards`. Gerações em `species.GENERATIONS` (repetidas em `lib/dex.ts`).
 - Sprites são da Nintendo: só em `IMAGES_DIR/sprites/<dex>.png`, baixados pelo `SourceClient` (`species.ensure`), nunca no git. Nomes na tabela `species` (CSV da PokeAPI). As etiquetas (`labels.render_labels`) usam o layout 3×3 de `printing.compute_layout` em tamanho real.
 
+### Para você (F15)
+- Sugestões por regras em `suggestions.py` (receitas do `Engine`); a IA não participa. `POST /api/suggestions/apply` recalcula as receitas no servidor e só aceita a chave e as cartas excluídas. Gosto em `users.favorites` (1 a 3) + `users.taste` (JSON validado pelo `Taste`); `users.accent_type` guarda o tipo do 1º favorito quando a pessoa liga a cor do app.
+- Nº da Pokédex e raridade do catálogo inteiro vêm de `catalog_details.fill_catalog_details` (PokemonTCG Data por coleção + `species.SpeciesMatcher` pelo nome); só preenche o que está vazio. O estilo da carta sai da raridade em `suggestions.card_style` (os nomes variam entre TCGdex e PokemonTCG Data).
+- Cor de destaque: `accent-*` do Tailwind são variáveis CSS (`globals.css`); `data-accent="<tipo>"` no `<html>` (AuthGate) troca a paleta.
+
 ### Frontend
 15. A API é chamada só por `lib/api.ts`, via `/api` (mesma origem, pelo proxy).
 16. Telas e textos em pt-BR; cartões, chips e botões das classes de `app/globals.css`.
@@ -104,7 +109,8 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/ (com sp
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
-| F14 | Espaços vazios da Pokédex nas coleções (sprites em pixel art) e etiquetas por geração no Estúdio de Impressão | Em andamento (`feature/espacos-pokedex`) |
+| F14 | Espaços vazios da Pokédex nas coleções (sprites em pixel art) e etiquetas por geração no Estúdio de Impressão | **Concluída** no develop (2026-12-18) |
+| F15 | Para você: favoritos e gosto, catálogo completo (nº da Pokédex e raridade), sugestões de coleção em listas de desejos, cor do app pelo tipo do favorito | Em andamento (`feature/para-voce`) |
 | F13 | Estúdio de fotos: abrir pasta, 76 estilos em 9 grupos (ímãs, instantâneas, montagens, álbuns, álbuns temáticos, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto

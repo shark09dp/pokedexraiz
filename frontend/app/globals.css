@@ -6,6 +6,159 @@
   :root {
     color-scheme: light;
   }
+  /* cor de destaque (canais RGB): índigo por padrão; com "cor do app pelo favorito", a do tipo dele */
+  :root {
+    --accent-50: 238 242 255;
+    --accent-100: 224 231 255;
+    --accent-400: 129 140 248;
+    --accent-500: 99 102 241;
+    --accent-600: 79 70 229;
+    --accent-700: 67 56 202;
+  }
+  [data-accent="normal"] {
+    --accent-50: 250 250 249;
+    --accent-100: 245 245 244;
+    --accent-400: 168 162 158;
+    --accent-500: 120 113 108;
+    --accent-600: 87 83 78;
+    --accent-700: 68 64 60;
+  }
+  [data-accent="fire"] {
+    --accent-50: 255 247 237;
+    --accent-100: 255 237 213;
+    --accent-400: 251 146 60;
+    --accent-500: 249 115 22;
+    --accent-600: 234 88 12;
+    --accent-700: 194 65 12;
+  }
+  [data-accent="water"] {
+    --accent-50: 239 246 255;
+    --accent-100: 219 234 254;
+    --accent-400: 96 165 250;
+    --accent-500: 59 130 246;
+    --accent-600: 37 99 235;
+    --accent-700: 29 78 216;
+  }
+  [data-accent="grass"] {
+    --accent-50: 240 253 244;
+    --accent-100: 220 252 231;
+    --accent-400: 74 222 128;
+    --accent-500: 34 197 94;
+    --accent-600: 22 163 74;
+    --accent-700: 21 128 61;
+  }
+  [data-accent="electric"] {
+    --accent-50: 254 252 232;
+    --accent-100: 254 249 195;
+    --accent-400: 250 204 21;
+    --accent-500: 234 179 8;
+    --accent-600: 202 138 4;
+    --accent-700: 161 98 7;
+  }
+  [data-accent="ice"] {
+    --accent-50: 236 254 255;
+    --accent-100: 207 250 254;
+    --accent-400: 34 211 238;
+    --accent-500: 6 182 212;
+    --accent-600: 8 145 178;
+    --accent-700: 14 116 144;
+  }
+  [data-accent="fighting"] {
+    --accent-50: 254 242 242;
+    --accent-100: 254 226 226;
+    --accent-400: 248 113 113;
+    --accent-500: 239 68 68;
+    --accent-600: 220 38 38;
+    --accent-700: 185 28 28;
+  }
+  [data-accent="poison"] {
+    --accent-50: 253 244 255;
+    --accent-100: 250 232 255;
+    --accent-400: 232 121 249;
+    --accent-500: 217 70 239;
+    --accent-600: 192 38 211;
+    --accent-700: 162 28 175;
+  }
+  [data-accent="ground"] {
+    --accent-50: 255 251 235;
+    --accent-100: 254 243 199;
+    --accent-400: 251 191 36;
+    --accent-500: 245 158 11;
+    --accent-600: 217 119 6;
+    --accent-700: 180 83 9;
+  }
+  [data-accent="flying"] {
+    --accent-50: 240 249 255;
+    --accent-100: 224 242 254;
+    --accent-400: 56 189 248;
+    --accent-500: 14 165 233;
+    --accent-600: 2 132 199;
+    --accent-700: 3 105 161;
+  }
+  [data-accent="psychic"] {
+    --accent-50: 253 242 248;
+    --accent-100: 252 231 243;
+    --accent-400: 244 114 182;
+    --accent-500: 236 72 153;
+    --accent-600: 219 39 119;
+    --accent-700: 190 24 93;
+  }
+  [data-accent="bug"] {
+    --accent-50: 247 254 231;
+    --accent-100: 236 252 203;
+    --accent-400: 163 230 53;
+    --accent-500: 132 204 22;
+    --accent-600: 101 163 13;
+    --accent-700: 77 124 15;
+  }
+  [data-accent="rock"] {
+    --accent-50: 250 250 249;
+    --accent-100: 245 245 244;
+    --accent-400: 168 162 158;
+    --accent-500: 120 113 108;
+    --accent-600: 87 83 78;
+    --accent-700: 68 64 60;
+  }
+  [data-accent="ghost"] {
+    --accent-50: 250 245 255;
+    --accent-100: 243 232 255;
+    --accent-400: 192 132 252;
+    --accent-500: 168 85 247;
+    --accent-600: 147 51 234;
+    --accent-700: 126 34 206;
+  }
+  [data-accent="dragon"] {
+    --accent-50: 245 243 255;
+    --accent-100: 237 233 254;
+    --accent-400: 167 139 250;
+    --accent-500: 139 92 246;
+    --accent-600: 124 58 237;
+    --accent-700: 109 40 217;
+  }
+  [data-accent="dark"] {
+    --accent-50: 248 250 252;
+    --accent-100: 241 245 249;
+    --accent-400: 148 163 184;
+    --accent-500: 100 116 139;
+    --accent-600: 71 85 105;
+    --accent-700: 51 65 85;
+  }
+  [data-accent="steel"] {
+    --accent-50: 240 253 250;
+    --accent-100: 204 251 241;
+    --accent-400: 45 212 191;
+    --accent-500: 20 184 166;
+    --accent-600: 13 148 136;
+    --accent-700: 15 118 110;
+  }
+  [data-accent="fairy"] {
+    --accent-50: 255 241 242;
+    --accent-100: 255 228 230;
+    --accent-400: 251 113 133;
+    --accent-500: 244 63 94;
+    --accent-600: 225 29 72;
+    --accent-700: 190 18 60;
+  }
   .dark {
     color-scheme: dark;
   }
