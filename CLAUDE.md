@@ -109,8 +109,8 @@ data/                       FORA DO GIT: seed/ (JSONs pessoais), images/ (com sp
 | F10 | Importação inteligente (texto, planilha, print, foto, PDF) | **Concluída** (2026-12-15) |
 | F11 | Montar lista por prompt, completar coleção, pendências por IA | **Concluída** (2026-12-15) |
 | F12 | Assistente com ferramentas | **Concluída** (2026-12-15) |
-| F14 | Espaços vazios da Pokédex nas coleções (sprites em pixel art) e etiquetas por geração no Estúdio de Impressão | **Concluída** no develop (2026-12-18) |
-| F15 | Para você: favoritos e gosto, catálogo completo (nº da Pokédex e raridade), sugestões de coleção em listas de desejos, cor do app pelo tipo do favorito | Em andamento (`feature/para-voce`) |
+| F14 | Espaços vazios da Pokédex nas coleções (sprites em pixel art) e etiquetas por geração no Estúdio de Impressão | **Concluída** (2026-12-18), com impressão dos espaços como etiquetas na impressão da coleção |
+| F15 | Para você: favoritos e gosto, catálogo completo (nº da Pokédex e raridade), sugestões de coleção em listas de desejos, cor do app pelo tipo do favorito | **Concluída** (2026-12-18) |
 | F13 | Estúdio de fotos: abrir pasta, 76 estilos em 9 grupos (ímãs, instantâneas, montagens, álbuns, álbuns temáticos, retrô, adesivos...), formas, efeitos, ajustes por foto, PDF 300 dpi | **Concluída** (2026-12-16) |
 
 ## 6. Pontos em aberto
