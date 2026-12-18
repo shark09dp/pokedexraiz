@@ -46,9 +46,53 @@ def _sprite_reader(path: Path | None) -> ImageReader | None:
     return ImageReader(im)
 
 
+def draw_label(c: canvas.Canvas, x: float, y: float, w: float, h: float, lb: Label) -> None:
+    """Desenha uma etiqueta no retângulo (pontos do PDF); as medidas acompanham o tamanho da carta (63 mm = 1)."""
+    font, bold = printing._FONT, printing._FONT_BOLD
+    k = w / (63 * mm)
+    pad = 4 * mm * k
+    c.setFillColor(HexColor(GEN_TINT.get(lb.generation, "#f4f4f5")))
+    c.setStrokeColor(HexColor("#d4d4d8"))
+    c.setLineWidth(0.5)
+    c.roundRect(x, y, w, h, 3 * mm * k, stroke=1, fill=1)
+
+    c.setFillColor(HexColor("#18181b"))
+    c.setFont(bold, 20 * k)
+    c.drawString(x + pad, y + h - pad - 16 * k, f"#{lb.dex:03d}")
+    if lb.generation:
+        c.setFont(font, 7 * k)
+        c.setFillColor(HexColor("#52525b"))
+        c.drawRightString(x + w - pad, y + h - pad - 7 * k, f"Geração {lb.generation}")
+        c.drawRightString(x + w - pad, y + h - pad - 15 * k, lb.region)
+
+    side = w - 2 * pad  # quadro branco do sprite
+    px, py = x + pad, y + h - pad - 24 * k - side
+    c.setFillColor(white)
+    c.setStrokeColor(HexColor("#e4e4e7"))
+    c.roundRect(px, py, side, side, 2.5 * mm * k, stroke=1, fill=1)
+    reader = _sprite_reader(lb.sprite)
+    inner = side - 6 * mm * k
+    if reader:
+        iw, ih = reader.getSize()
+        scale = inner / max(iw, ih)
+        dw, dh = iw * scale, ih * scale
+        c.drawImage(reader, px + (side - dw) / 2, py + (side - dh) / 2, width=dw, height=dh, mask="auto")
+    else:
+        c.setFillColor(HexColor("#d4d4d8"))
+        c.setFont(bold, 48 * k)
+        c.drawCentredString(px + side / 2, py + side / 2 - 17 * k, "?")
+
+    name = lb.name or "—"
+    size = 15.0 * k
+    while size > 8 * k and pdfmetrics.stringWidth(name, bold, size) > w - 2 * pad:
+        size -= 0.5 * k
+    c.setFillColor(HexColor("#18181b"))
+    c.setFont(bold, size)
+    c.drawCentredString(x + w / 2, y + (py - y) / 2 - size * 0.35, printing._fit_text(name, bold, size, w - 2 * pad))
+
+
 def render_labels(labels: list[Label], crop_marks: bool = True, cut_lines: bool = False) -> bytes:
     printing._register_fonts()
-    font, bold = printing._FONT, printing._FONT_BOLD
     layout = compute_layout(PrintConfig(grid="3x3", size_mode="real", crop_marks=crop_marks, cut_lines=cut_lines))
     cw, ch = layout["card"]["width"], layout["card"]["height"]
     per_page = layout["per_page"]
@@ -62,46 +106,7 @@ def render_labels(labels: list[Label], crop_marks: bool = True, cut_lines: bool 
         for slot, lb in zip(layout["slots"], page):
             x, y = slot["x"] * mm, (PAGE_H - slot["y"] - ch) * mm
             w, h = cw * mm, ch * mm
-            pad = 4 * mm
-            c.setFillColor(HexColor(GEN_TINT.get(lb.generation, "#f4f4f5")))
-            c.setStrokeColor(HexColor("#d4d4d8"))
-            c.setLineWidth(0.5)
-            c.roundRect(x, y, w, h, 3 * mm, stroke=1, fill=1)
-
-            c.setFillColor(HexColor("#18181b"))
-            c.setFont(bold, 20)
-            c.drawString(x + pad, y + h - pad - 16, f"#{lb.dex:03d}")
-            if lb.generation:
-                c.setFont(font, 7)
-                c.setFillColor(HexColor("#52525b"))
-                c.drawRightString(x + w - pad, y + h - pad - 7, f"Geração {lb.generation}")
-                c.drawRightString(x + w - pad, y + h - pad - 15, lb.region)
-
-            side = w - 2 * pad  # quadro branco do sprite
-            px, py = x + pad, y + h - pad - 24 - side
-            c.setFillColor(white)
-            c.setStrokeColor(HexColor("#e4e4e7"))
-            c.roundRect(px, py, side, side, 2.5 * mm, stroke=1, fill=1)
-            reader = _sprite_reader(lb.sprite)
-            inner = side - 6 * mm
-            if reader:
-                iw, ih = reader.getSize()
-                scale = inner / max(iw, ih)
-                dw, dh = iw * scale, ih * scale
-                c.drawImage(reader, px + (side - dw) / 2, py + (side - dh) / 2, width=dw, height=dh, mask="auto")
-            else:
-                c.setFillColor(HexColor("#d4d4d8"))
-                c.setFont(bold, 48)
-                c.drawCentredString(px + side / 2, py + side / 2 - 17, "?")
-
-            name = lb.name or "—"
-            size = 15.0
-            while size > 8 and pdfmetrics.stringWidth(name, bold, size) > w - 2 * pad:
-                size -= 0.5
-            c.setFillColor(HexColor("#18181b"))
-            c.setFont(bold, size)
-            c.drawCentredString(x + w / 2, y + (py - y) / 2 - size * 0.35, printing._fit_text(name, bold, size, w - 2 * pad))
-
+            draw_label(c, x, y, w, h, lb)
             if cut_lines:
                 c.setStrokeColor(HexColor("#a1a1aa"))
                 c.setLineWidth(0.25)

@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,9 +22,23 @@ from ..serialize import Lookup, format_brl, ref_price
 router = APIRouter(prefix="/api/print", tags=["print"], dependencies=[Depends(current_user)])
 
 
+class PrintItem(BaseModel):
+    """Uma posição da folha: uma carta da lista ou o espaço vazio de um número da Pokédex."""
+
+    card_id: int | None = None
+    dex: int | None = Field(None, ge=1, le=species.MAX_DEX)
+
+    @model_validator(mode="after")
+    def one_of(self) -> PrintItem:
+        if (self.card_id is None) == (self.dex is None):
+            raise ValueError("informe card_id ou dex")
+        return self
+
+
 class PdfIn(BaseModel):
     config: PrintConfig = Field(default_factory=PrintConfig)
-    card_ids: list[int]
+    card_ids: list[int] = []
+    items: list[PrintItem] = []  # na ordem da folha; tem prioridade sobre card_ids
 
 
 class LabelsIn(BaseModel):
@@ -46,18 +60,35 @@ async def layout(cfg: PrintConfig) -> dict[str, Any]:
 
 @router.post("/pdf")
 async def pdf(body: PdfIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> Response:
-    if not body.card_ids:
+    entries = body.items or [PrintItem(card_id=i) for i in body.card_ids]
+    if not entries:
         raise HTTPException(422, "nenhuma carta selecionada")
-    if len(body.card_ids) > 2000:
+    if len(entries) > 2000:
         raise HTTPException(413, "seleção grande demais (máx. 2000 cartas)")
-    stmt = select(ListCard).where(ListCard.id.in_(body.card_ids), ListCard.list_id.in_(my_list_ids(user)))
+    card_ids = [e.card_id for e in entries if e.card_id is not None]
+    stmt = select(ListCard).where(ListCard.id.in_(card_ids), ListCard.list_id.in_(my_list_ids(user)))
     items_by_id = {i.id: i for i in (await session.execute(stmt)).scalars()}
-    items = [items_by_id[i] for i in body.card_ids if i in items_by_id]
-    lk = await Lookup.build(session, items, user.id)
+    entries = [e for e in entries if e.dex is not None or e.card_id in items_by_id]
+    lk = await Lookup.build(session, list(items_by_id.values()), user.id)
+    dexes = sorted({e.dex for e in entries if e.dex is not None})
+    names: dict[int, str] = {}
+    if dexes:
+        await species.ensure(dexes)  # baixa só nomes e sprites que ainda faltam
+        names = dict((await session.execute(select(Species.dex, Species.name).where(Species.dex.in_(dexes)))).all())
+
+    def slot_card(d: int) -> PrintCard:
+        gen, region = species.generation_of(d)
+        path = species.sprite_path(d)
+        label = Label(dex=d, name=names.get(d), generation=gen, region=region, sprite=path if path.exists() else None)
+        return PrintCard(image=None, title=f"#{d:03d} {names.get(d) or ''}".strip(), subtitle="", price=None, label=label)
 
     def build() -> bytes:
         cards: list[PrintCard] = []
-        for it in items:
+        for e in entries:
+            if e.dex is not None:
+                cards.append(slot_card(e.dex))
+                continue
+            it = items_by_id[e.card_id]
             img, _ = lk.image_of(it)
             title = (f"#{it.pokedex_number:03d} " if it.pokedex_number else "") + it.display_name
             number = it.card_number or "?"
